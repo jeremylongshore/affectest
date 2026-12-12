@@ -16,15 +16,282 @@ fails, or a change to a lockfile, config or CI file means the full suite, with t
 
 ## What it does not claim
 
-- It is a selector with a safety rule, not a guarantee. Keep the full test run in CI on every pull
-  request.
+- It is a selector with a safety rule, and it can still be wrong: a profile can ignore a path that
+  matters, and a dependency the selector cannot see is not followed. Keep the full test run in CI on
+  every pull request.
 - Time saved and defects prevented are unmeasured.
+
+## Install from source
+
+There is no release yet. With Go 1.26 or newer:
+
+```sh
+git clone https://github.com/jeremylongshore/code-intel && cd code-intel
+go install ./cmd/code-intel        # puts code-intel in $(go env GOPATH)/bin
+```
+
+The binary uses the Go standard library only and builds with `CGO_ENABLED=0`. It needs `git` on
+`PATH` at run time.
+
+## Commands
+
+All four work from any directory inside the repository; paths are always relative to the
+repository root.
+
+### `code-intel changed [--print] [--base REF] [--profile FILE] [--files PATH...]`
+
+Selects and runs the tests for the current change.
+
+1. Changed files are `git diff --name-only --no-renames <merge base of REF and HEAD>` (committed,
+   staged and unstaged work) plus untracked files that are not ignored. A rename is listed as its
+   old path and its new path, so both are judged.
+2. Each file is checked in this order: an `ignore` pattern skips it; a `full_triggers` pattern means
+   the full suite; otherwise the first rule whose `match` fits takes it; a file no rule takes means
+   the full suite.
+3. The verdict is printed, then the commands run: builds first, then tests, stopping at the first
+   failure and exiting with its exit code.
+
+The base is `--base`, else the `CODE_INTEL_BASE` environment variable, else the profile's `base`,
+else `origin/main`. `--files` replaces the git listing with the given paths and implies `--print`.
+`--profile` reads another profile file. Relative `--files` and `--profile` arguments are relative to
+the repository root, like every other path, wherever you start the command.
+
+Output is one line per fact, each starting with `check-changed: `:
+
+```
+check-changed: verdict: narrowed
+check-changed: rule: workspace packages: apps/api packages/store
+check-changed: run: pnpm -s build
+check-changed: run: pnpm exec vitest run --passWithNoTests apps/api/ packages/store/
+```
+
+`verdict:` is `none`, `narrowed` or `full`. `none` and `full` are followed by `reason:`; `narrowed`
+by one `rule:` line per rule that selected something. Then comes one `run:` line per command. A rule
+that has to run something to decide prints `probe:` or `select:` and the command before the verdict.
+Arguments are quoted for reading only; nothing is passed through a shell.
+
+`--print` stops there: no build or test command runs and nothing is written to the repository.
+Probes and `go list` still run, because the verdict depends on them.
+
+Without `--print`:
+
+- If this exact working state already passed, it says so and runs nothing. The record is keyed on
+  the tree of the whole working state (tracked, staged and untracked files, staged into a temporary
+  index, never your real one), the merge base, the profile's bytes and the tool's version. It is a
+  file under `<git dir>/code-intel/passes/`. Files that git ignores are not part of the key.
+- Each run appends one line to `<git dir>/check-changed.log`: time, branch, verdict, exit code and a
+  short detail.
+
+Exit codes: `0` nothing to run or everything passed; `2` a usage, profile or repository error
+(nothing was run); otherwise the exit code of the command that failed (`127` if it could not start).
+
+### `code-intel init [--dry-run] [--force]`
+
+Looks at the repository root and writes a starter `.code-intel.json`, then wires the check in. It
+prints every file it writes (`--dry-run` prints them and writes nothing), never commits, and never
+changes your git config.
+
+| It finds | It writes |
+| --- | --- |
+| `pnpm-workspace.yaml`, or `workspaces` in `package.json` | a `js-workspace` rule |
+| one `package.json` with `vitest` or `jest` | a `paths` rule: `vitest related --run {files}` or `jest --findRelatedTests {files}` |
+| `go.mod` | a `go-packages` rule: `go test {packages}` |
+| `pyproject.toml`, `pytest.ini` or `setup.cfg` | a `paths` rule: `pytest --testmon`, used only when `python -c "import testmon"` succeeds |
+
+The package manager is pnpm, yarn or bun when its lockfile is present, else npm. The full suite is
+the `package.json` `test` script, `go test ./...` and `pytest`, whichever apply. An existing profile
+is kept unless you pass `--force`.
+
+Wiring, each step skipped when it is already done:
+
+- `package.json` gains a `"check:changed": "code-intel changed"` script if it has none. The line is
+  inserted as text, so the rest of the file is untouched.
+- Pre-push hook: with `.husky/`, a marked block is added to `.husky/pre-push`. With `lefthook.yml`,
+  the snippet to add is printed. Otherwise `.githooks/pre-push` is written and the command
+  `git config core.hooksPath .githooks` is printed for you to run. If `core.hooksPath` already points
+  somewhere else, nothing is written and the block is printed instead.
+- `CLAUDE.md` and `AGENTS.md`, if they exist, gain an "Essential commands" block after the first
+  heading.
+
+The hook block is POSIX sh. It runs the check when a branch other than `main` or `master` is pushed,
+and not for tags or deletions. If `code-intel` is not installed, the hook stops the push and says so.
+
+Read the starter profile before relying on it. It is a starting point.
+
+### `code-intel doctor [--json]`
+
+Reports the tool version, whether the profile is found and valid (every schema problem with its
+JSON path), whether each rule can work on this machine (package roots hold packages, `go` is on
+`PATH`, `requires` probes pass), whether a pre-push hook runs the check, and whether the
+documentation block is present. It exits `0` when the profile is valid and every rule is usable,
+else `1`; the hook and the documentation block are reported but do not change the exit code.
+`--json` prints one object with `version`, `root`, `profile_path`, `profile_found`,
+`profile_valid`, `problems`, `rules`, `hook_wired`, `hook_detail`, `docs_block` and `ok`.
+
+### `code-intel version`
+
+Prints the version. It is `dev` unless set at build time with
+`-ldflags "-X main.version=<version>"`.
+
+## Profile
+
+`.code-intel.json` at the repository root, schema version 1:
+
+```json
+{
+  "version": 1,
+  "base": "origin/main",
+  "ignore": ["*.md", "000-docs/**", ".beads/**"],
+  "full_triggers": ["package.json", "pnpm-lock.yaml", ".github/**"],
+  "full": { "build": [["pnpm", "-s", "build"]], "run": [["pnpm", "test"]] },
+  "rules": [
+    { "name": "workspace packages", "match": ["apps/**", "packages/**"], "backend": "js-workspace",
+      "package_roots": ["apps/*", "packages/*"],
+      "build": [["pnpm", "-s", "build"]],
+      "run": [["pnpm", "exec", "vitest", "run", "--passWithNoTests", "{dirs}"]],
+      "also": [["pnpm", "test:integration"]] },
+    { "name": "scripts with a test beside them", "match": ["scripts/**"], "backend": "beside",
+      "candidates": ["{dir}/test-{base}", "{dir}/{stem}.test{ext}"], "run": [["bash", "{test}"]] },
+    { "name": "plugin helper scripts", "match": ["plugin/**/scripts/**"], "backend": "paths",
+      "requires": [["python3", "--version"]], "run": [["bash", "plugin/run-all.sh"]] }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `version` | Must be `1`. |
+| `base` | The ref changes are measured from. Optional; default `origin/main`. |
+| `ignore` | Patterns for files that cannot change a test result. |
+| `full_triggers` | Patterns for files that can change any test result. |
+| `full.build`, `full.run` | The whole suite. `run` is required: it is what runs whenever the selection is unsure. |
+| `rules` | Tried in order; the first rule whose `match` fits a file takes it. May be empty. |
+| `rules[].name` | Shown in the output. Must be unique. |
+| `rules[].match` | Patterns for the files this rule takes. |
+| `rules[].backend` | `paths`, `beside`, `js-workspace` or `go-packages`. |
+| `rules[].requires` | Commands that must exit `0` for the rule to be used. |
+| `rules[].build` | Commands that run before any test command. |
+| `rules[].run`, `rules[].also` | Test commands. `also` runs after `run`. |
+| `rules[].package_roots` | `js-workspace` only: patterns for the package directories. |
+| `rules[].candidates` | `beside` only: templates for where a file's test lives. |
+
+Every command is an array of non-empty strings: an argv, not a shell line. An unknown field, a
+repeated key or a misspelt placeholder is a validation error, not a warning, because a typo would
+otherwise quietly loosen a rule. `code-intel doctor` lists every problem with its JSON path.
+
+When several rules select something, all builds run first (each once, in the order first seen),
+then each rule's `run` and `also` commands in rule order. A command that appears twice runs once.
+
+### Patterns
+
+A pattern is matched against the whole repository-relative path, with `/` between segments.
+
+| In a pattern | Matches |
+| --- | --- |
+| `*` | any run of characters inside one path segment |
+| `?` | exactly one character inside one path segment |
+| `**` as a whole segment | any number of segments, including none |
+| anything else | itself, case-sensitively |
+
+What follows from that:
+
+- A pattern with no `/` matches entries at the repository root only. `*.md` is root-level Markdown;
+  `packages/a/README.md` is not matched. `**/*.md` is Markdown anywhere, root included.
+- `docs/**` matches everything under `docs`, at any depth. It does not match a file named `docs`.
+- `a/**/b` matches `a/b`, `a/x/b` and `a/x/y/b`.
+- `apps/*` matches `apps/api` and not `apps/api/src/a.ts`.
+- There is no negation, no `[...]` class and no `{a,b}` list. Patterns that use `!`, `[`, `]`, `{`,
+  `}` or `\`, that start or end with `/`, or that use `**` as part of a segment (`a**`) are refused.
+  Use `?` to match one of those characters.
+
+## Backends
+
+A backend that cannot answer returns the full suite, with its reason.
+
+### `paths`
+
+If any changed file matches, the rule's commands run. An argv element that is exactly `{files}`
+expands to the matching changed files, one argument each. A rule that uses `{files}` cannot be asked
+about a file that no longer exists, so a deleted file under such a rule means the full suite.
+
+`requires` works with every backend: each probe runs first, and a probe that exits non-zero or
+cannot be started means the full suite, with the reason `rule <name>: <probe> failed`.
+
+### `beside`
+
+For each matching changed file, every `candidates` template is filled in and each one that exists is
+selected: `{dir}` is the file's directory, `{base}` its name, `{stem}` the name without its last
+extension, `{ext}` that extension with its dot. A changed file that is itself shaped like a
+candidate (`scripts/test-foo.sh` for `{dir}/test-{base}`) is its own test. A changed file with no
+existing test means the full suite (`<file> has no test beside it`). A command with `{test}` runs
+once per selected test; one with `{tests}` runs once with all of them.
+
+### `js-workspace`
+
+Packages are the directories that match `package_roots` and contain a `package.json`
+(`node_modules` is skipped). Each changed file belongs to the package with the longest matching
+directory. The dependency graph is read from the manifests: a package depends on another when the
+other's `name` is a key in its `dependencies`, `devDependencies`, `peerDependencies` or
+`optionalDependencies`. The changed packages and everything that depends on them, directly or not,
+are selected. `{dirs}` expands to the selected directories, each with a trailing `/`; `{names}` to
+their package names; `{filters}` to `--filter <name>` pairs.
+
+Full suite instead when: a file sits in a package-shaped directory that has no `package.json` (a
+package was added or removed); a file is under no package; any manifest in the workspace is
+unreadable, not valid JSON, unnamed, or shares its name with another.
+
+The root `package.json` is not a workspace package here. If root-level tests depend on workspace
+packages, run them from `also`.
+
+### `go-packages`
+
+Runs `go list -json ./...` at the repository root, with `GOPROXY=off` so that listing downloads
+nothing. Each changed file belongs to the listed package whose directory is its nearest ancestor.
+Those packages and every package that imports them, directly or not (`Imports`, `TestImports`,
+`XTestImports`), are selected. `{packages}` expands to their import paths, sorted. Full suite
+instead when `go list` fails or a changed file is under no listed package. Packages excluded by
+build constraints on the current platform are not listed, so the selection is for this platform.
+
+## Supported stacks
+
+"Tested by fixtures" means the backend is exercised by this repository's test suite against
+temporary repositories and stand-in commands. "Used in a real repository" would mean a repository
+depends on it for its pre-push check. No backend has reached that yet.
+
+| Stack | Backend | Status |
+| --- | --- | --- |
+| pnpm, npm, yarn or bun workspace | `js-workspace` | tested by fixtures |
+| single package with vitest or jest | `paths` with `{files}` | tested by fixtures; the starter commands have not been run against a real vitest or jest |
+| Go module | `go-packages` | tested by fixtures with a stand-in `go list`; this repository's own profile uses it |
+| Python with pytest-testmon | `paths` with `requires` | tested by fixtures; the starter commands have not been run against a real pytest |
+| a script with its test next to it | `beside` | tested by fixtures |
+
+The CI workflow builds and tests on Linux, macOS and Windows. So far the tests have only been run
+on Linux; macOS and Windows have been cross-compiled, not run. The hook block is POSIX sh, which on
+Windows means the sh that ships with Git for Windows.
 
 ## Trust model
 
 The binary runs only the commands written in the repository's committed profile, prints each one
 before running it, and downloads nothing. Treat a profile the way you treat that repository's test
 script.
+
+In detail:
+
+- Commands are argv arrays started directly. Nothing is ever given to a shell, so a file name or a
+  placeholder value cannot become shell syntax.
+- Besides the profile's commands, the tool itself starts only `git` and, for a `go-packages` rule,
+  `go list -json ./...` with the module proxy switched off. It opens no network connection itself.
+  The commands in your profile can do whatever they do, and in a partial clone git may fetch
+  objects it is missing.
+- git exports variables such as `GIT_DIR` and `GIT_INDEX_FILE` to hooks. A test that runs
+  `git init` or `git commit` in a fixture would inherit them and act on your real repository. The
+  tool removes every one of those variables (the list `git rev-parse --local-env-vars` prints)
+  before it runs git or any command.
+- Your index is never written: the working state is staged into a temporary copy. Doing that stores
+  objects for untracked files in the repository's object store, as `git add` would.
+- It writes inside the git directory only: `check-changed.log` and `code-intel/passes/`. `init` is
+  the one command that writes into the work tree, and it prints each file.
 
 ## License
 

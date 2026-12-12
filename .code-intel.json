@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "base": "origin/main",
+  "ignore": ["*.md", "LICENSE"],
+  "full_triggers": ["go.mod", "go.sum", ".github/**", ".code-intel.json"],
+  "full": {
+    "run": [
+      ["go", "vet", "./..."],
+      ["go", "test", "./..."]
+    ]
+  },
+  "rules": [
+    {
+      "name": "go packages",
+      "match": ["**/*.go", "**/testdata/**"],
+      "backend": "go-packages",
+      "run": [["go", "test", "{packages}"]]
+    }
+  ]
+}
