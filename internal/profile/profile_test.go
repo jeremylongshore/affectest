@@ -139,3 +139,35 @@ func TestMarshalRoundTrips(t *testing.T) {
 		t.Errorf("profile without rules is not valid: %v\n%s", problems, empty.Marshal())
 	}
 }
+
+func TestEmbeddedPlaceholdersAreRefused(t *testing.T) {
+	rule := func(backend, extra, arg string) string {
+		argJSON := `"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`
+		return `{"version":1,"full":{"run":[["t"]]},"rules":[{"name":"a","match":["a/**"],"backend":"` + backend + `"` + extra + `,"run":[["t",` + argJSON + `]]}]}`
+	}
+	ws := `,"package_roots":["a/*"]`
+	for _, c := range []struct{ name, input, path, message string }{
+		{"--dir={dirs}", rule("js-workspace", ws, "--dir={dirs}"), "$.rules[0].run[0][1]", "{dirs} must be a whole argument"},
+		{"a prefix", rule("paths", "", "x{files}"), "$.rules[0].run[0][1]", "{files} must be a whole argument"},
+		{"two placeholders", rule("js-workspace", ws, "{dirs}{names}"), "$.rules[0].run[0][1]", "must be a whole argument"},
+		{"an unknown one inside an argument", rule("paths", "", "--out={outdir}"), "$.rules[0].run[0][1]", "{outdir}"},
+		{"in full", `{"version":1,"full":{"run":[["t","--only={files}"]]},"rules":[]}`, "$.full.run[0][1]", "{files}"},
+		{"in build", `{"version":1,"full":{"run":[["t"]]},"rules":[{"name":"a","match":["a"],"backend":"paths","build":[["b","-p={files}"]],"run":[["t"]]}]}`, "$.rules[0].build[0][1]", "{files}"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, problems := Parse([]byte(c.input))
+			for _, p := range problems {
+				if p.Path == c.path && strings.Contains(p.Message, c.message) {
+					return
+				}
+			}
+			t.Errorf("want a problem at %s containing %q, got %v", c.path, c.message, problems)
+		})
+	}
+	// Braces that are not a {word} token stay allowed: a Go template, JSON.
+	for _, arg := range []string{"-f={{.ImportPath}}", `{"a":1}`, "{}", "{A}", "x{1}"} {
+		if _, problems := Parse([]byte(rule("paths", "", arg))); len(problems) != 0 {
+			t.Errorf("%q: %v", arg, problems)
+		}
+	}
+}

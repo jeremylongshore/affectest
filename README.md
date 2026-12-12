@@ -212,7 +212,10 @@ Prints the version. It is `dev` unless set at build time with
 
 Every command is an array of non-empty strings: an argv, not a shell line. An unknown field, a
 repeated key or a misspelt placeholder is a validation error, not a warning, because a typo would
-otherwise quietly loosen a rule. `code-intel doctor` lists every problem with its JSON path.
+otherwise quietly loosen a rule. A placeholder is expanded only when it is a whole argument, so a
+`{word}` inside a longer argument (`--dir={dirs}`) is a validation error too: the command would
+receive the braces literally. Braces that are not a lower-case `{word}`, such as a Go template
+`{{.ImportPath}}`, are left alone. `code-intel doctor` lists every problem with its JSON path.
 
 When several rules select something, all builds run first (each once, in the order first seen),
 then each rule's `run` and `also` commands in rule order. A command that appears twice runs once.

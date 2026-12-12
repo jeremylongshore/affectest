@@ -199,11 +199,17 @@ func (c *checker) patterns(path string, v any) []string {
 	return out
 }
 
-var placeholderShape = regexp.MustCompile(`^\{[a-z_]+\}$`)
+var (
+	placeholderShape = regexp.MustCompile(`^\{[a-z_]+\}$`)
+	placeholderToken = regexp.MustCompile(`\{[a-z_]+\}`)
+)
 
 // commands reads a list of argv arrays. An element that is exactly {word} must
 // be one of the allowed placeholders, so a misspelt one is not passed through
-// to the command as literal text.
+// to the command as literal text. A {word} anywhere else inside an element
+// ("--dir={dirs}") is refused too: only a whole element is ever expanded, so
+// the command would receive the braces literally and could pass having
+// tested nothing.
 func (c *checker) commands(path string, v any, allowed []string) [][]string {
 	list, ok := v.([]any)
 	if !ok {
@@ -223,8 +229,14 @@ func (c *checker) commands(path string, v any, allowed []string) [][]string {
 			continue
 		}
 		for j, a := range cmd {
-			if placeholderShape.MatchString(a) && !contains(allowed, a) {
-				c.add(fmt.Sprintf("%s[%d]", p, j), "unknown placeholder %s here (allowed: %s)", a, orNone(allowed))
+			switch {
+			case placeholderShape.MatchString(a):
+				if !contains(allowed, a) {
+					c.add(fmt.Sprintf("%s[%d]", p, j), "unknown placeholder %s here (allowed: %s)", a, orNone(allowed))
+				}
+			case placeholderToken.MatchString(a):
+				c.add(fmt.Sprintf("%s[%d]", p, j), "placeholder %s must be a whole argument; inside %q it would reach the command unexpanded (allowed here: %s)",
+					placeholderToken.FindString(a), a, orNone(allowed))
 			}
 		}
 		out = append(out, cmd)
