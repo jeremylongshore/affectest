@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jeremylongshore/code-intel/internal/gitx"
 	"github.com/jeremylongshore/code-intel/internal/profile"
@@ -102,11 +103,14 @@ func parseArgs(args []string) (arguments, error) {
 // running or everything passed, 2 for a usage, profile or repository error,
 // otherwise the exit code of the first command that failed.
 func Run(o Options) int {
+	// Every line is made one line: file names, rule names and commands come
+	// from the repository, and a name holding a newline must not be able to
+	// print a line of its own (a fake "check-changed: verdict: none").
 	say := func(format string, a ...any) {
-		fmt.Fprintf(o.Stdout, "check-changed: "+format+"\n", a...)
+		fmt.Fprintf(o.Stdout, "check-changed: %s\n", oneLine(fmt.Sprintf(format, a...)))
 	}
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(o.Stderr, "code-intel changed: "+format+"\n", a...)
+		fmt.Fprintf(o.Stderr, "code-intel changed: %s\n", oneLine(fmt.Sprintf(format, a...)))
 		return 2
 	}
 
@@ -142,7 +146,7 @@ func Run(o Options) int {
 	}
 	if len(problems) > 0 {
 		for _, p := range problems {
-			fmt.Fprintf(o.Stderr, "code-intel changed: %s: %s\n", profilePath, p)
+			fmt.Fprintf(o.Stderr, "code-intel changed: %s\n", oneLine(profilePath+": "+p.String()))
 		}
 		return fail("the profile is not valid; nothing was run")
 	}
@@ -245,7 +249,7 @@ func Run(o Options) int {
 		code, err := run.Run(cmd)
 		if code != 0 {
 			if code == 127 && err != nil {
-				fmt.Fprintf(o.Stderr, "code-intel changed: %v\n", err)
+				fail("%v", err)
 			}
 			say("FAILED (exit %d): %s", code, runner.Quote(cmd))
 			record(sel.Verdict, code, sel.Detail())
@@ -286,6 +290,13 @@ func lookupEnv(env []string, name string) string {
 	return value
 }
 
+// oneLine replaces every control character (newline, carriage return, tab,
+// escape and the rest) with a space, for the report and the log.
 func oneLine(s string) string {
-	return strings.NewReplacer("\t", " ", "\n", " ", "\r", " ").Replace(s)
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
 }

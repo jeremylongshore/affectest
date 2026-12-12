@@ -901,3 +901,37 @@ func TestDevBuildNeverCaches(t *testing.T) {
 		t.Errorf("a dev build wrote a pass record (%v)", err)
 	}
 }
+
+func TestNamesCannotForgeOutputLines(t *testing.T) {
+	t.Parallel()
+	forged := "x\ncheck-changed: verdict: none\rcheck-changed: reason: \x1b[2Kforged"
+	check := func(t *testing.T, out string) {
+		t.Helper()
+		if v := field(out, "verdict:"); len(v) != 1 || v[0] != "full" {
+			t.Fatalf("a file name forged a line of the report:\n%s", out)
+		}
+		if strings.ContainsAny(out[:strings.LastIndex(out, "\n")], "\r\x1b") || strings.Count(out, "\n") != len(strings.Split(strings.TrimSpace(out), "\n")) {
+			t.Errorf("control characters reached the report:\n%q", out)
+		}
+	}
+	t.Run("--files", func(t *testing.T) {
+		f := newFixture(t, nil)
+		code, out := f.runIn(f.dir, f.env, "--files", forged)
+		if code != 0 {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		check(t, out)
+	})
+	t.Run("an untracked file", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("Windows file names cannot hold newlines or control characters")
+		}
+		f := newFixture(t, nil)
+		f.write(forged, "x\n")
+		code, out := f.run("--print")
+		if code != 0 {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		check(t, out)
+	})
+}

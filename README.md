@@ -60,7 +60,9 @@ else `origin/main`. `--files` replaces the git listing with the given paths and 
 `--profile` reads another profile file. Relative `--files` and `--profile` arguments are relative to
 the repository root, like every other path, wherever you start the command.
 
-Output is one line per fact, each starting with `check-changed: `:
+Output is one line per fact, each starting with `check-changed: `. Control characters in file
+names, rule names and commands (newline, carriage return, tab, escape) are printed as spaces, so a
+name cannot print a line of its own:
 
 ```
 check-changed: verdict: narrowed
