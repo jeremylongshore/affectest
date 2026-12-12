@@ -18,7 +18,7 @@ fails, or a change to a lockfile, config or CI file means the full suite, with t
 
 - It is a selector with a safety rule, and it can still be wrong: a profile can ignore a path that
   matters, and a dependency the selector cannot see is not followed. Keep the full test run in CI on
-  every pull request.
+  every pull request. See [Limitations](#limitations).
 - Time saved and defects prevented are unmeasured.
 
 ## Install from source
@@ -128,8 +128,8 @@ Wiring, each step skipped when it is already done:
   inserted as text, so the rest of the file is untouched.
 - Pre-push hook: with `.husky/`, a marked block goes into `.husky/pre-push`. With `lefthook.yml`,
   the snippet to add is printed. Otherwise the block goes into `.githooks/pre-push` (created with
-  `#!/bin/sh` if missing) and the command `git config core.hooksPath .githooks` is printed for you to
-  run. If `core.hooksPath` already points somewhere else, nothing is written and the block is
+  `#!/bin/sh` if missing) and the command `git config core.hooksPath .githooks` is printed for you
+  to run. If `core.hooksPath` already points somewhere else, nothing is written and the block is
   printed instead.
 - The block is put at the top of the hook, directly after the shebang and any leading comment and
   blank lines, so an `exec` or `exit` further down cannot skip it. A block from an earlier `init` is
@@ -149,13 +149,13 @@ The hook block is POSIX sh. For each ref that git is about to push:
 - if the pushed commit is the checked-out commit (`HEAD`), `code-intel changed` runs, once for the
   whole push;
 - any other pushed commit stops the push with a line telling you to check that branch out and push
-  again. `git push origin feature` while `main` is checked out is stopped, not tested against `main`.
-  Nothing is tested in place.
+  again. `git push origin feature` while `main` is checked out is stopped, not tested against
+  `main`. Nothing is tested in place.
 
 What the check tests is your work tree, not the pushed commit: uncommitted and untracked changes
 take part in the test run even though they are not pushed, so a pass can depend on work you have
-not committed. If `code-intel` is not installed, the hook stops the push and says so. The block reads
-all the push lines and hands them back unchanged, so the rest of the hook can still read them.
+not committed. If `code-intel` is not installed, the hook stops the push and says so. The block
+reads all the push lines and hands them back unchanged, so the rest of the hook can still read them.
 
 Read the starter profile before relying on it. It is a starting point.
 
@@ -166,8 +166,9 @@ JSON path), whether each rule can work on this machine (package roots hold packa
 `PATH`, `requires` probes pass), whether a pre-push hook runs the current code-intel block as its
 first command (a hook that only mentions `code-intel`, runs the block after other commands, holds an
 older block or is not a shell script does not count; `lefthook.yml` counts when it mentions the
-check), and whether the documentation block is present. It exits `0` when the profile is valid and every rule is usable,
-else `1`; the hook and the documentation block are reported but do not change the exit code.
+check), and whether the documentation block is present. It exits `0` when the profile is valid and
+every rule is usable, else `1`; the hook and the documentation block are reported but do not change
+the exit code.
 `--json` prints one object with `version`, `root`, `profile_path`, `profile_found`,
 `profile_valid`, `problems`, `rules`, `hook_wired`, `hook_detail`, `docs_block` and `ok`.
 
@@ -285,9 +286,9 @@ other's `name` is a key in its `dependencies`, `devDependencies`, `peerDependenc
 `optionalDependencies`. The changed packages and everything that depends on them, directly or not,
 are selected. `{dirs}` expands to the selected directories, each with a trailing `/` (and a leading
 `./` when the directory starts with `-`); `{names}` to their package names; `{filters}` to
-`--filter <name>` pairs. A selected package whose name starts with `-` means the full suite when the
-rule uses `{names}` or `{filters}`, because a name has no spelling that keeps it from being read as an
-option.
+`--filter <name>` pairs. A selected package whose name starts with `-` means the full suite when
+the rule uses `{names}` or `{filters}`, because a name has no spelling that keeps it from being read
+as an option.
 
 Full suite instead when: a file sits in a package-shaped directory that has no `package.json` (a
 package was added or removed); a file is under no package; any manifest in the workspace is
@@ -335,8 +336,11 @@ script.
 
 In detail:
 
-- Commands are argv arrays started directly. Nothing is ever given to a shell, so a file name or a
-  placeholder value cannot become shell syntax. Expanded paths that start with `-` get a `./` prefix
+- Commands are argv arrays started directly. Nothing is given to a shell by this tool, so a file
+  name or a placeholder value cannot become shell syntax. One exception is outside its control: on
+  Windows, a command that resolves to a `.cmd` or `.bat` file (the shims `npm`, `pnpm` and `yarn`
+  install are such files) is run by Go through `cmd.exe`, which applies its own parsing to the
+  arguments. Expanded paths that start with `-` get a `./` prefix
   and expanded names that start with `-` mean the full suite, so they cannot become options either.
 - Besides the profile's commands, the tool itself starts only `git` and, for a `go-packages` rule,
   `go list -json ./...` with the module proxy switched off. It opens no network connection itself.
@@ -346,10 +350,36 @@ In detail:
   `git init` or `git commit` in a fixture would inherit them and act on your real repository. The
   tool removes every one of those variables (the list `git rev-parse --local-env-vars` prints)
   before it runs git or any command.
-- Your index is never written: the working state is staged into a temporary copy. Doing that stores
-  objects for untracked files in the repository's object store, as `git add` would.
+- Your index is never written: the working state is staged into a temporary copy. On every run
+  without `--print`, `git add -A` into that copy stores objects for untracked files (and for
+  modified tracked files) in the repository's object store, as `git add` would; `git gc` removes
+  them once nothing refers to them. `--print` stores nothing.
 - It writes inside the git directory only: `check-changed.log` and `code-intel/passes/`. `init` is
   the one command that writes into the work tree, and it prints each file.
+
+## Limitations
+
+Known gaps, in plain words. None of them makes a run narrower than the profile allows except where
+it says so.
+
+- **Files marked `assume-unchanged` or `skip-worktree`** (`git update-index --assume-unchanged`) are
+  reported by git as unchanged whatever is in them, so an edit to one is not seen and can lead to
+  `verdict: none` or a narrower selection. This is not detected. Clear the flag
+  (`git update-index --no-assume-unchanged <file>`) on files you edit.
+- **The pass key does not include the toolchain or the environment.** A pass recorded with one
+  version of Node, Go, Python or a test runner, or with one set of environment variables, is reused
+  after any of those change, as long as the working state, merge base, profile, decision and tool
+  version are the same.
+- **The pass directory is never pruned.** `<git dir>/code-intel/passes/` gains one small file per
+  passing working state and is never cleaned up by the tool. Deleting it is safe; the next run of
+  each state then runs its tests again.
+- **Long `{files}` lists can exceed the operating system's command-line limit** (about 32,000
+  characters on Windows, larger elsewhere). The command then fails to start, `changed` exits `127`
+  and the push is stopped: it fails closed rather than narrowing, but it does not fall back to the
+  full suite on its own.
+- **Windows `.cmd` and `.bat` commands run through `cmd.exe`**, as described in the trust model.
+- **The pre-push hook tests the work tree, not the pushed commit**, as described under `init`; it
+  stops a push of any commit other than `HEAD` rather than testing it.
 
 ## License
 
