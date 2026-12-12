@@ -1,0 +1,5 @@
+/dist/
+/code-intel
+/code-intel.exe
+*.test
+*.out
