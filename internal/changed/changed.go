@@ -162,7 +162,11 @@ func Run(o Options) int {
 		baseRef = args.base
 	}
 
-	run := &runner.Runner{Dir: repo.Root, Env: repo.Env(), Stdout: o.Stdout, Stderr: o.Stderr,
+	// From here on an interrupt removes the private index and stops the
+	// running command instead of leaving both behind.
+	in := watchInterrupts()
+	defer in.close()
+	run := &runner.Runner{Dir: repo.Root, Env: repo.Env(), Stdout: o.Stdout, Stderr: o.Stderr, Supervisor: in,
 		Notice: func(kind string, argv []string) { say("%s: %s", kind, runner.Quote(argv)) }}
 
 	var files []string
@@ -177,6 +181,7 @@ func Run(o Options) int {
 		fullReason = "git could not list the changed files: " + err.Error()
 	} else {
 		defer snapshot.Close()
+		in.onCleanup(snapshot.Close)
 		if args.print {
 			files, err = snapshot.ChangedFiles(mergeBase) // writes nothing
 		} else {
@@ -192,6 +197,12 @@ func Run(o Options) int {
 	}
 
 	sel := selecting.Select(prof, files, fullReason, selecting.Options{Root: repo.Root, Exec: run, GoList: o.GoList})
+	// A probe or go list stopped by an interrupt looks like a failure, which
+	// would mean the full suite; it means stop.
+	if code, ok := in.interrupted(); ok {
+		say("interrupted")
+		return code
+	}
 	say("verdict: %s", sel.Verdict)
 	if sel.Reason != "" {
 		say("reason: %s", sel.Reason)
@@ -247,6 +258,11 @@ func Run(o Options) int {
 	for _, cmd := range sel.Commands() {
 		say("running: %s", runner.Quote(cmd))
 		code, err := run.Run(cmd)
+		if stop, ok := in.interrupted(); ok {
+			say("interrupted (exit %d): %s", stop, runner.Quote(cmd))
+			record("interrupted", stop, sel.Detail())
+			return stop
+		}
 		if code != 0 {
 			if code == 127 && err != nil {
 				fail("%v", err)

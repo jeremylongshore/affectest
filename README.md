@@ -99,6 +99,12 @@ Without `--print`:
 Exit codes: `0` nothing to run or everything passed; `2` a usage, profile or repository error
 (nothing was run); otherwise the exit code of the command that failed (`127` if it could not start).
 
+Interrupting it (Ctrl-C, or SIGTERM) passes the signal on to the command that is running, waits for
+that command to exit, removes the temporary index and exits with `128` plus the signal number (`130`
+for Ctrl-C); nothing further runs and no pass is recorded. A second signal kills the command. With
+no command running it removes the temporary index and exits at once. This is tested on Linux only;
+on Windows the signal cannot be passed on, but Ctrl-C reaches the command directly.
+
 ### `code-intel init [--dry-run] [--force]`
 
 Looks at the repository root and writes a starter `.code-intel.json`, then wires the check in. It

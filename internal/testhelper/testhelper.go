@@ -10,10 +10,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/jeremylongshore/code-intel/internal/gitx"
 )
@@ -33,6 +36,8 @@ func Main(m *testing.M) {
 //
 //	append FILE TEXT   add a line to FILE
 //	put FILE TEXT      replace FILE's content with TEXT and a newline
+//	waitsig FILE SECS  wait up to SECS seconds for SIGINT or SIGTERM; on one,
+//	                   write its name to FILE and stop with exit code 130
 //	args FILE ARGS...  add one line holding every remaining argument, then stop
 //	cat FILE           copy FILE to stdout
 //	gitenv FILE        add the name of every repository-binding variable it sees
@@ -79,6 +84,17 @@ func script(ops []string) int {
 			}
 			appendText(ops[0], seen)
 			ops = ops[1:]
+		case op == "waitsig" && len(ops) >= 2:
+			secs, _ := strconv.Atoi(ops[1])
+			sigs := make(chan os.Signal, 1)
+			signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+			select {
+			case sig := <-sigs:
+				appendLine(ops[0], sig.String())
+				return 130
+			case <-time.After(time.Duration(secs) * time.Second):
+			}
+			ops = ops[2:]
 		case op == "exit" && len(ops) >= 1:
 			code, _ := strconv.Atoi(ops[0])
 			return code

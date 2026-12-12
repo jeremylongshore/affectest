@@ -18,6 +18,27 @@ type Runner struct {
 	// Notice, when set, is told about every probe and selector command
 	// before it starts, so nothing runs unannounced.
 	Notice func(kind string, argv []string)
+	// Supervisor, when set, starts every command in place of cmd.Start and
+	// is told when it has exited, so an interrupt can be passed on to it.
+	Supervisor Supervisor
+}
+
+// Supervisor starts commands and tracks the one that is running.
+type Supervisor interface {
+	Start(cmd *exec.Cmd) error
+	Exited(cmd *exec.Cmd)
+}
+
+// exec runs cmd to completion, through the supervisor when there is one.
+func (r *Runner) exec(cmd *exec.Cmd) error {
+	if r.Supervisor == nil {
+		return cmd.Run()
+	}
+	if err := r.Supervisor.Start(cmd); err != nil {
+		return err
+	}
+	defer r.Supervisor.Exited(cmd)
+	return cmd.Wait()
 }
 
 func (r *Runner) command(argv []string, extraEnv ...string) *exec.Cmd {
@@ -38,23 +59,24 @@ func (r *Runner) notice(kind string, argv []string) {
 func (r *Runner) Run(argv []string) (int, error) {
 	cmd := r.command(argv)
 	cmd.Stdout, cmd.Stderr = r.Stdout, r.Stderr
-	err := cmd.Run()
+	err := r.exec(cmd)
 	return exitCode(err), err
 }
 
 // Probe runs a command for its exit status only.
 func (r *Runner) Probe(argv []string) error {
 	r.notice("probe", argv)
-	return r.command(argv).Run()
+	return r.exec(r.command(argv))
 }
 
 // Output runs a selector command and returns its stdout.
 func (r *Runner) Output(argv []string, extraEnv ...string) ([]byte, error) {
 	r.notice("select", argv)
 	cmd := r.command(argv, extraEnv...)
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := r.exec(cmd)
+	out := stdout.Bytes()
 	if err != nil {
 		if line, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n"); line != "" {
 			return nil, errors.New(strings.TrimSpace(line))
