@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -737,5 +738,33 @@ func TestRacilyCleanEditIsSeen(t *testing.T) {
 			t.Fatalf("changed %v: exit %d\n%s", args, code, out)
 		}
 		f.expect(out, "narrowed", "workspace packages: apps/solo")
+	}
+}
+
+func TestGitWarningsMeanFull(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("directory permissions do not deny reads on Windows the way chmod 000 does on Unix")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root reads a mode-000 directory anyway, so git has nothing to warn about")
+	}
+	for _, args := range [][]string{{"--print"}, {}} {
+		f := newFixture(t, nil)
+		f.write("apps/solo/locked/hidden.ts", "untracked and unreadable\n")
+		locked := filepath.Join(f.dir, "apps", "solo", "locked")
+		if err := os.Chmod(locked, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(locked, 0o755) }) // so t.TempDir can remove it
+		code, out := f.run(args...)
+		if code != 0 && len(args) == 1 {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		reason := field(out, "reason:")
+		if v := field(out, "verdict:"); len(v) != 1 || v[0] != "full" || len(reason) != 1 ||
+			!strings.HasPrefix(reason[0], "git could not list the changed files: ") || !strings.Contains(reason[0], "Permission denied") {
+			t.Fatalf("changed %v: a warning from git must mean the full suite\n%s", args, out)
+		}
 	}
 }

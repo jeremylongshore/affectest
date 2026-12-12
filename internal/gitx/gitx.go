@@ -101,6 +101,24 @@ func (r *Repo) abs(p string) string {
 // run executes git and returns its stdout. On failure the error carries the
 // first line git wrote to stderr.
 func (r *Repo) run(dir string, extraEnv []string, args ...string) (string, error) {
+	out, _, err := r.exec(dir, extraEnv, args...)
+	return out, err
+}
+
+// strict is run for the commands that list or stage the working state: any
+// output on stderr is a failure too, even with exit status 0. git reports an
+// unreadable directory ("warning: could not open directory 'x/': Permission
+// denied") or an embedded repository that way and carries on, and a listing
+// that skipped part of the tree must not be read as "nothing changed there".
+func (r *Repo) strict(dir string, extraEnv []string, args ...string) (string, error) {
+	out, stderr, err := r.exec(dir, extraEnv, args...)
+	if err == nil && strings.TrimSpace(stderr) != "" {
+		err = errors.New(firstLine(stderr))
+	}
+	return out, err
+}
+
+func (r *Repo) exec(dir string, extraEnv []string, args ...string) (string, string, error) {
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	// Never let one of our read-only calls rewrite the index as a side effect.
@@ -112,9 +130,9 @@ func (r *Repo) run(dir string, extraEnv []string, args ...string) (string, error
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", errors.New(msg)
+		return "", stderr.String(), errors.New(msg)
 	}
-	return stdout.String(), nil
+	return stdout.String(), stderr.String(), nil
 }
 
 func (r *Repo) line(args ...string) (string, error) {
@@ -204,8 +222,12 @@ func (r *Repo) Snapshot() (*Snapshot, error) {
 // Close removes the temporary index.
 func (s *Snapshot) Close() { _ = os.RemoveAll(s.dir) }
 
+// git runs a listing or staging command against the private index. Any
+// stderr output fails it (see strict). core.safecrlf=false only silences
+// the line-ending conversion notice ("LF will be replaced by CRLF"), which is
+// not a problem with the listing; conversion itself is unchanged.
 func (s *Snapshot) git(args ...string) (string, error) {
-	return s.repo.run(s.repo.Root, []string{"GIT_INDEX_FILE=" + s.index}, args...)
+	return s.repo.strict(s.repo.Root, []string{"GIT_INDEX_FILE=" + s.index}, append([]string{"-c", "core.safecrlf=false"}, args...)...)
 }
 
 // ChangedFiles lists every path that differs between base and the working

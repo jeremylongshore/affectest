@@ -44,7 +44,9 @@ Selects and runs the tests for the current change.
 
 1. Changed files are `git diff --name-only --no-renames <merge base of REF and HEAD>` (committed,
    staged and unstaged work) plus untracked files that are not ignored. A rename is listed as its
-   old path and its new path, so both are judged.
+   old path and its new path, so both are judged. If git fails, or prints anything on stderr while
+   listing (an unreadable directory is reported as a warning with exit status 0), the result is the
+   full suite with git's message as the reason.
 2. Each file is checked in this order: an `ignore` pattern skips it; a `full_triggers` pattern means
    the full suite; otherwise the first rule whose `match` fits takes it; a file no rule takes means
    the full suite.
