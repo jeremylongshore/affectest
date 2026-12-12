@@ -287,7 +287,10 @@ Runs `go list -json ./...` at the repository root, with `GOPROXY=off` so that li
 nothing. Each changed file belongs to the listed package whose directory is its nearest ancestor.
 Those packages and every package that imports them, directly or not (`Imports`, `TestImports`,
 `XTestImports`), are selected. `{packages}` expands to their import paths, sorted. Full suite
-instead when `go list` fails or a changed file is under no listed package. Packages excluded by
+instead when `go list` fails, a changed file is under no listed package, a changed file sits below
+a directory with its own `go.mod` before any listed package is reached (a nested module, whose
+packages `go list` at the root does not report), or a changed file is a `go.mod`, `go.sum`,
+`go.work` or `go.work.sum` anywhere. Packages excluded by
 build constraints on the current platform are not listed, so the selection is for this platform.
 
 ## Supported stacks

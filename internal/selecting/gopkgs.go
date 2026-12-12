@@ -66,9 +66,20 @@ func selectGo(rule profile.Rule, files []string, o Options) (string, [][]string,
 	selected := map[string]bool{}
 	var queue []string
 	for _, f := range files {
+		// Climb to the nearest listed package, but never out of a nested
+		// module: go list at the root does not list its packages, so an
+		// ancestor package of the root module would be selected instead.
 		dir := path.Dir(f)
 		for byDir[dir] == nil && dir != "." {
+			if exists(o.Root, dir+"/go.mod") {
+				return "", nil, fmt.Sprintf("%s is inside %s, which has its own go.mod; go list at the repository root does not cover it", f, dir)
+			}
 			dir = path.Dir(dir)
+		}
+		switch path.Base(f) {
+		case "go.mod", "go.sum", "go.work", "go.work.sum":
+			// Also catches a nested module that was deleted, go.mod and all.
+			return "", nil, f + " is a Go module file; the packages it affects cannot be read from go list"
 		}
 		p := byDir[dir]
 		if p == nil {

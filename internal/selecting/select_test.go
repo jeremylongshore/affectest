@@ -366,3 +366,34 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return data
 }
+
+func TestGoNestedModuleMeansFull(t *testing.T) {
+	root := testhelper.TempDir(t)
+	testhelper.Write(t, root, map[string]string{
+		"go.mod":                   "module m\n",
+		"tools/go.mod":             "module m/tools\n",
+		"tools/gen/main.go":        "package main\n",
+		"internal/core/a.go":       "package core\n",
+		"internal/core/sub/go.mod": "module m/internal/core/sub\n",
+		"internal/core/sub/b.go":   "package sub\n",
+	})
+	p := parse(t, base+`{"name":"go","match":["**"],"backend":"go-packages","run":[["go","test","{packages}"]]}]}`)
+	exec := &fakeExec{out: goList(t, root)} // lists the root module's packages only
+	for _, c := range []struct {
+		file, reason string
+	}{
+		{"tools/gen/main.go", "tools/gen/main.go is inside tools, which has its own go.mod; go list at the repository root does not cover it"},
+		{"internal/core/sub/b.go", "internal/core/sub/b.go is inside internal/core/sub, which has its own go.mod; go list at the repository root does not cover it"},
+		{"tools/go.sum", "tools/go.sum is inside tools, which has its own go.mod; go list at the repository root does not cover it"},
+		{"gone/go.mod", "gone/go.mod is a Go module file; the packages it affects cannot be read from go list"},
+	} {
+		s := Select(p, []string{c.file}, "", Options{Root: root, Exec: exec})
+		if s.Verdict != Full || s.Reason != c.reason {
+			t.Errorf("%s: got %s %q, want full: %s", c.file, s.Verdict, s.Reason, c.reason)
+		}
+	}
+	// The root module's own files still narrow.
+	if s := Select(p, []string{"internal/core/a.go"}, "", Options{Root: root, Exec: exec}); s.Verdict != Narrowed {
+		t.Errorf("a root-module file: got %+v", s)
+	}
+}
