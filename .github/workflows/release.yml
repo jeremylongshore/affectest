@@ -1,0 +1,35 @@
+name: release
+
+# A version tag builds and publishes the release. A tag with a pre-release
+# suffix (v0.1.0-rc.1) is published as a pre-release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release and upload its files
+      id-token: write # keyless signing: the signature names this workflow run
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the changelog is built from history
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Test the exact commit being released
+        run: go vet ./... && go test ./...
+      - uses: sigstore/cosign-installer@v4
+      - uses: anchore/sbom-action/download-syft@v0
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

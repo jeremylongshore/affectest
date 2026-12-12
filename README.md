@@ -21,9 +21,42 @@ fails, or a change to a lockfile, config or CI file means the full suite, with t
   every pull request. See [Limitations](#limitations).
 - Time saved and defects prevented are unmeasured.
 
+## Install a release
+
+No stable release exists yet. When one does, the install script downloads the archive for your
+machine, refuses to install unless its SHA-256 matches the release's `checksums.txt`, and puts the
+binary in `~/.local/bin` (or `$CODE_INTEL_INSTALL_DIR`):
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/jeremylongshore/code-intel/main/install.sh
+sh install.sh            # the latest stable release
+sh install.sh v0.1.0     # a specific release, including a pre-release
+```
+
+Read the script before you run it; it is about a hundred lines. On Windows, download the `.zip`
+from the releases page.
+
+### What a release contains and how to check it
+
+Each release has one archive per system (Linux, macOS and Windows on amd64 and arm64), an SBOM per
+archive, `checksums.txt`, and `checksums.txt.sigstore.json`: a keyless cosign signature over the
+checksum file, made by this repository's release workflow. If `cosign` is installed, the install
+script verifies it and stops on a failure. By hand:
+
+```sh
+cosign verify-blob \
+  --bundle checksums.txt.sigstore.json \
+  --certificate-identity https://github.com/jeremylongshore/code-intel/.github/workflows/release.yml@refs/tags/v0.1.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+```
+
+The signature shows which workflow run built the files. It does not show the code is correct.
+
 ## Install from source
 
-There is no release yet. With Go 1.26 or newer:
+With Go 1.26 or newer:
 
 ```sh
 git clone https://github.com/jeremylongshore/code-intel && cd code-intel
