@@ -1,9 +1,9 @@
 #!/bin/sh
 # Prove install.sh on a release built here: it installs when the checksum
 # matches and installs nothing when it does not. No network: the "release" is a
-# directory served through a file:// URL. cosign is kept off PATH so the
-# signature step (which needs a real signed release) is skipped, as it is for a
-# user without cosign.
+# directory served through a file:// URL. cosign is kept off PATH for the
+# first cases (as for a user without it); stand-in cosign programs then check
+# what the signature step asks for and that a failed check installs nothing.
 set -eu
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -74,5 +74,40 @@ if install_to "$work/bin4" not-a-tag >"$work/out4" 2>&1 || [ -e "$work/bin4/code
 else
   pass 'refuses a tag that is not a version'
 fi
+
+# The signature step, with stand-in cosign programs (a real check needs a
+# signed release; scripts/test-install.sh cannot sign). Each records its
+# arguments so the test can see what install.sh asked it to verify.
+printf '%s  %s\n' "$sum" "$archive" >"$release/checksums.txt"
+printf '{}\n' >"$release/checksums.txt.sigstore.json"
+fake_cosign() { # <exit code for verify-blob>
+  rm -f "$tools/cosign"
+  cat >"$tools/cosign" <<FAKE
+#!/bin/sh
+if [ "\$1" = version ]; then echo 'GitVersion:    v2.9.9-fake'; exit 0; fi
+printf '%s\n' "\$*" >>"$work/cosign-args"
+exit $1
+FAKE
+  chmod +x "$tools/cosign"
+}
+
+fake_cosign 0
+if install_to "$work/bin5" >"$work/out5" 2>&1 && grep -q 'signature verified' "$work/out5" &&
+  grep -q -- "--new-bundle-format" "$work/cosign-args" &&
+  grep -q -- "--certificate-identity https://github.com/jeremylongshore/code-intel/.github/workflows/release.yml@refs/tags/$tag" "$work/cosign-args"; then
+  pass 'verifies the signature with the new bundle format and this repository release identity'
+else
+  fail 'verifies the signature with the new bundle format and this repository release identity'; cat "$work/out5" "$work/cosign-args"
+fi
+
+fake_cosign 1
+if install_to "$work/bin6" >"$work/out6" 2>&1 || [ -e "$work/bin6/code-intel" ]; then
+  fail 'refuses when the signature does not verify'
+elif grep -q 'with cosign v2.9.9-fake (cosign 2.4 or later is needed); nothing installed' "$work/out6"; then
+  pass 'refuses when the signature does not verify, naming the cosign version'
+else
+  fail 'refuses when the signature does not verify, naming the cosign version'; cat "$work/out6"
+fi
+rm -f "$tools/cosign"
 
 if [ "$failures" -eq 0 ]; then echo 'all cases passed'; else echo "$failures case(s) failed"; exit 1; fi
