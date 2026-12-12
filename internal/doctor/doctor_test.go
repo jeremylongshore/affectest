@@ -169,7 +169,7 @@ func TestWiringIsReportedButDoesNotFail(t *testing.T) {
 	t.Run("husky", func(t *testing.T) {
 		files := healthy(t)
 		delete(files, ".githooks/pre-push")
-		files[".husky/pre-push"] = "npm run lint\n\n" + wiring.HookBlock
+		files[".husky/pre-push"] = wiring.HookBlock + "\nnpm run lint\n"
 		if _, _, r := examine(t, testhelper.Repo(t, files), found); !r.HookWired || !strings.Contains(r.HookDetail, ".husky/pre-push") {
 			t.Errorf("hook %v %q", r.HookWired, r.HookDetail)
 		}
@@ -243,5 +243,33 @@ func TestJSONShape(t *testing.T) {
 	_, out, _ = examine(t, t.TempDir(), found, "--json")
 	if !strings.Contains(out, `"rules": []`) || !strings.Contains(out, `"profile_found": false`) || !strings.Contains(out, `"docs_block": {}`) {
 		t.Errorf("empty report shape:\n%s", out)
+	}
+}
+
+func TestHookMustRunTheBlockFirst(t *testing.T) {
+	cases := []struct {
+		name  string
+		hook  string
+		wired bool
+		want  string
+	}{
+		{"block first", "#!/bin/sh\n# a comment\n" + wiring.HookBlock + "\nnpm run lint\n", true, "runs the check first"},
+		{"block after an exec line is dead code", "#!/bin/sh\nexec lefthook run pre-push\n\n" + wiring.HookBlock, false, "not the first command"},
+		{"block after other commands", "#!/bin/sh\nnpm run lint\n" + wiring.HookBlock, false, "not the first command"},
+		{"a mention is not the block", "#!/bin/sh\n# code-intel changed is run elsewhere\nnpm test\n", false, "no code-intel block"},
+		{"a non-shell hook cannot run the block", "#!/usr/bin/env python3\n" + wiring.HookBlock, false, "not a POSIX shell"},
+		{"an outdated block", "#!/bin/sh\n" + wiring.HookBegin + "\ncode-intel changed\n" + wiring.HookEnd + "\n", false, "not the current one"},
+		{"unbalanced markers", "#!/bin/sh\n" + wiring.HookBegin + "\n", false, "markers"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := healthy(t)
+			delete(files, ".githooks/pre-push")
+			files[".husky/pre-push"] = c.hook
+			_, _, r := examine(t, testhelper.Repo(t, files), found)
+			if r.HookWired != c.wired || !strings.Contains(r.HookDetail, c.want) {
+				t.Errorf("hook_wired %v, detail %q; want %v and %q", r.HookWired, r.HookDetail, c.wired, c.want)
+			}
+		})
 	}
 }

@@ -118,12 +118,20 @@ Wiring, each step skipped when it is already done:
 
 - `package.json` gains a `"check:changed": "code-intel changed"` script if it has none. The line is
   inserted as text, so the rest of the file is untouched.
-- Pre-push hook: with `.husky/`, a marked block is added to `.husky/pre-push`. With `lefthook.yml`,
-  the snippet to add is printed. Otherwise `.githooks/pre-push` is written and the command
-  `git config core.hooksPath .githooks` is printed for you to run. If `core.hooksPath` already points
-  somewhere else, nothing is written and the block is printed instead.
+- Pre-push hook: with `.husky/`, a marked block goes into `.husky/pre-push`. With `lefthook.yml`,
+  the snippet to add is printed. Otherwise the block goes into `.githooks/pre-push` (created with
+  `#!/bin/sh` if missing) and the command `git config core.hooksPath .githooks` is printed for you to
+  run. If `core.hooksPath` already points somewhere else, nothing is written and the block is
+  printed instead.
+- The block is put at the top of the hook, directly after the shebang and any leading comment and
+  blank lines, so an `exec` or `exit` further down cannot skip it. A block from an earlier `init` is
+  moved there and replaced. The hook is not edited, the block is printed for you to paste, and
+  `init` exits `1` when the hook's shebang names something other than `sh`, `bash`, `dash`, `zsh` or
+  `ksh` (a hook without a shebang counts as sh), or when its `# >>> code-intel` and
+  `# <<< code-intel` lines do not pair up.
 - `CLAUDE.md` and `AGENTS.md`, if they exist, gain an "Essential commands" block after the first
-  heading.
+  heading. A file whose block markers do not pair up is not edited; the block is printed and `init`
+  exits `1`.
 
 The hook block is POSIX sh. For each ref that git is about to push:
 
@@ -147,8 +155,10 @@ Read the starter profile before relying on it. It is a starting point.
 
 Reports the tool version, whether the profile is found and valid (every schema problem with its
 JSON path), whether each rule can work on this machine (package roots hold packages, `go` is on
-`PATH`, `requires` probes pass), whether a pre-push hook runs the check, and whether the
-documentation block is present. It exits `0` when the profile is valid and every rule is usable,
+`PATH`, `requires` probes pass), whether a pre-push hook runs the current code-intel block as its
+first command (a hook that only mentions `code-intel`, runs the block after other commands, holds an
+older block or is not a shell script does not count; `lefthook.yml` counts when it mentions the
+check), and whether the documentation block is present. It exits `0` when the profile is valid and every rule is usable,
 else `1`; the hook and the documentation block are reported but do not change the exit code.
 `--json` prints one object with `version`, `root`, `profile_path`, `profile_found`,
 `profile_valid`, `problems`, `rules`, `hook_wired`, `hook_detail`, `docs_block` and `ok`.

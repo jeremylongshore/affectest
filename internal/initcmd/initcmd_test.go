@@ -323,7 +323,7 @@ func TestHookWiring(t *testing.T) {
 		dir := goRepo(t, nil)
 		code, out := run(t, dir)
 		hook := snapshot(t, dir)[".githooks/pre-push"]
-		if code != 0 || !strings.HasPrefix(hook, "#!/bin/sh\n\n"+wiring.HookBegin) || !strings.Contains(out, "  git config core.hooksPath .githooks") {
+		if code != 0 || hook != "#!/bin/sh\n"+wiring.HookBlock || !strings.Contains(out, "  git config core.hooksPath .githooks") {
 			t.Fatalf("exit %d\n%s\nhook:\n%s", code, out, hook)
 		}
 		if got := testhelper.Git(t, dir, "config", "--get-regexp", "^core\\.(bare|hookspath)$"); strings.Contains(strings.ToLower(got), "hookspath") {
@@ -355,18 +355,18 @@ func TestHookWiring(t *testing.T) {
 		dir := goRepo(t, map[string]string{".githooks/pre-push": "#!/bin/sh\necho mine\n"})
 		run(t, dir)
 		hook := snapshot(t, dir)[".githooks/pre-push"]
-		if !strings.HasPrefix(hook, "#!/bin/sh\necho mine\n\n"+wiring.HookBegin) || strings.Count(hook, wiring.HookBegin) != 1 {
+		if hook != "#!/bin/sh\n"+wiring.HookBlock+"\necho mine\n" {
 			t.Errorf("hook:\n%s", hook)
 		}
 	})
 
-	t.Run("husky gets the block appended once", func(t *testing.T) {
+	t.Run("husky gets the block once, before its own commands", func(t *testing.T) {
 		dir := goRepo(t, map[string]string{".husky/pre-push": "npm run lint\n"})
 		testhelper.Git(t, dir, "config", "core.hooksPath", ".husky/_")
 		code, out := run(t, dir)
 		files := snapshot(t, dir)
 		hook := files[".husky/pre-push"]
-		if code != 0 || !strings.HasPrefix(hook, "npm run lint\n\n"+wiring.HookBegin) || !strings.Contains(out, "wrote .husky/pre-push") || files[".githooks/pre-push"] != "" {
+		if code != 0 || hook != wiring.HookBlock+"\nnpm run lint\n" || !strings.Contains(out, "wrote .husky/pre-push") || files[".githooks/pre-push"] != "" {
 			t.Fatalf("exit %d\n%s\nhook:\n%s", code, out, hook)
 		}
 		run(t, dir)
@@ -401,7 +401,7 @@ func TestHookWiring(t *testing.T) {
 		if code != 0 || files[".githooks/pre-push"] != "" || files["tools/hooks/pre-push"] != "" {
 			t.Fatalf("a hook was written: exit %d\n%s", code, out)
 		}
-		if !strings.Contains(out, "so no hook was written") || !strings.Contains(out, wiring.HookBegin) || !strings.Contains(out, "code-intel changed || exit $?") {
+		if !strings.Contains(out, "so no hook was written") || !strings.Contains(out, wiring.HookBegin) || !strings.Contains(out, "code-intel changed </dev/null || exit $?") {
 			t.Errorf("the block to add must be printed\n%s", out)
 		}
 	})
@@ -442,5 +442,70 @@ func TestDocsBlock(t *testing.T) {
 	_, out = run(t, dir)
 	if !reflect.DeepEqual(snapshot(t, dir), files) || !strings.Contains(out, "kept CLAUDE.md") {
 		t.Errorf("the second run changed files\n%s", out)
+	}
+}
+
+func TestHookPlacement(t *testing.T) {
+	goRepo := func(t *testing.T, hook string) string {
+		return testhelper.Repo(t, map[string]string{"go.mod": "module m\n", ".githooks/pre-push": hook})
+	}
+
+	t.Run("the block goes before an exec line, so it is not dead code", func(t *testing.T) {
+		dir := goRepo(t, "#!/bin/sh\n# run lefthook\nexec lefthook run pre-push \"$@\"\n")
+		if code, out := run(t, dir); code != 0 {
+			t.Fatalf("exit %d\n%s", code, out)
+		}
+		hook := snapshot(t, dir)[".githooks/pre-push"]
+		want := "#!/bin/sh\n# run lefthook\n" + wiring.HookBlock + "\nexec lefthook run pre-push \"$@\"\n"
+		if hook != want {
+			t.Fatalf("hook:\n%s\nwant:\n%s", hook, want)
+		}
+		if _, out := run(t, dir); snapshot(t, dir)[".githooks/pre-push"] != hook || !strings.Contains(out, "kept .githooks/pre-push") {
+			t.Errorf("the second run changed the hook\n%s", out)
+		}
+	})
+
+	t.Run("a block appended by an older init moves to the top", func(t *testing.T) {
+		dir := goRepo(t, "#!/bin/sh\nexec other-hook\n\n"+wiring.HookBegin+"\nold body\n"+wiring.HookEnd+"\n")
+		run(t, dir)
+		hook := snapshot(t, dir)[".githooks/pre-push"]
+		if !strings.HasPrefix(hook, "#!/bin/sh\n"+wiring.HookBlock) || strings.Contains(hook, "old body") || strings.Count(hook, wiring.HookBegin) != 1 || !strings.Contains(hook, "exec other-hook") {
+			t.Errorf("hook:\n%s", hook)
+		}
+	})
+
+	for name, hook := range map[string]string{
+		"a hook in another language is refused": "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n",
+		"an orphan start marker is refused":     "#!/bin/sh\n" + wiring.HookBegin + "\nmy own line that must survive\n",
+		"an orphan end marker is refused":       "#!/bin/sh\nmy own line\n" + wiring.HookEnd + "\n",
+		"two blocks are refused":                "#!/bin/sh\n" + wiring.HookBlock + "mine\n" + wiring.HookBlock,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := goRepo(t, hook)
+			code, out := run(t, dir)
+			if code != 1 || snapshot(t, dir)[".githooks/pre-push"] != hook {
+				t.Fatalf("the hook must be left exactly as it was and init must exit 1: exit %d\n%s\nhook now:\n%s", code, out, snapshot(t, dir)[".githooks/pre-push"])
+			}
+			if !strings.Contains(out, "was not edited") || !strings.Contains(out, strings.TrimRight(wiring.HookBlock, "\n")) {
+				t.Errorf("the reason and the block to paste must be printed\n%s", out)
+			}
+			// And a second run still does no damage.
+			run(t, dir)
+			if snapshot(t, dir)[".githooks/pre-push"] != hook {
+				t.Errorf("a second run changed the hook")
+			}
+		})
+	}
+}
+
+func TestDocsOrphanMarkerIsRefused(t *testing.T) {
+	dir := testhelper.TempDir(t)
+	claude := "# CLAUDE.md\n\n" + wiring.DocsBegin + "\nmy own guidance that must survive\n"
+	testhelper.Write(t, dir, map[string]string{"go.mod": "module m\n", "CLAUDE.md": claude})
+	for i := 0; i < 2; i++ {
+		code, out := run(t, dir)
+		if got := snapshot(t, dir)["CLAUDE.md"]; got != claude || code != 1 || !strings.Contains(out, "CLAUDE.md was not edited") {
+			t.Fatalf("run %d: exit %d\n%s\nCLAUDE.md now:\n%s", i, code, out, got)
+		}
 	}
 }

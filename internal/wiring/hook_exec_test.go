@@ -173,3 +173,22 @@ func TestHookBlockExecutes(t *testing.T) {
 		}
 	})
 }
+
+func TestPlacedHookKeepsStdinForTheRest(t *testing.T) {
+	r := newHookRepo(t)
+	// A user's hook that reads the push lines itself, as git-lfs does.
+	own := "#!/bin/sh\n# my hook\nwhile read -r a b c d; do echo \"$a $c\" >> \"$REST\"; done\n"
+	hook, err := PlaceHook(own)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdin := "refs/heads/feature " + r.feature + " refs/heads/feature " + zero + "\n" +
+		"refs/heads/feature " + r.feature + " refs/heads/copy " + zero + "\n"
+	code, stderr, rest := r.run(t, hook, stdin, true)
+	if code != 0 || len(r.checks(t)) != 1 {
+		t.Fatalf("exit %d\n%s", code, stderr)
+	}
+	if want := "refs/heads/feature refs/heads/feature\nrefs/heads/feature refs/heads/copy\n"; rest != want {
+		t.Errorf("the user's own loop read %q, want %q", rest, want)
+	}
+}

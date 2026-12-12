@@ -102,6 +102,12 @@ func Run(o Options) int {
 	}
 	for _, name := range []string{"CLAUDE.md", "AGENTS.md"} {
 		if data, err := os.ReadFile(filepath.Join(s.root, name)); err == nil {
+			if !wiring.DocsMarkersOK(string(data)) {
+				s.failed = true
+				s.say("note: %s was not edited: its %s and %s lines do not pair up, so replacing the block could delete your text. Fix the markers or add the block yourself:", name, wiring.DocsBegin, wiring.DocsEnd)
+				s.say("%s", strings.TrimRight(wiring.DocsBlock, "\n"))
+				continue
+			}
 			s.update(name, data, []byte(wiring.UpsertDocs(string(data))), 0o644, "the Essential commands block")
 		}
 	}
@@ -259,11 +265,7 @@ func (s *state) prePush(repo *gitx.Repo) {
 	switch {
 	case exists(s.root, ".husky"):
 		old, _ := os.ReadFile(filepath.Join(s.root, ".husky", "pre-push"))
-		updated := wiring.Upsert(string(old), wiring.HookBegin, wiring.HookEnd, wiring.HookBlock)
-		s.update(".husky/pre-push", old, []byte(updated), 0o755, "the code-intel block")
-		if len(old) > 0 && !bytes.Contains(old, []byte(wiring.HookBegin)) {
-			s.say("note: the block was added at the end of .husky/pre-push; it reads the pushed refs from stdin, so nothing before it may consume stdin")
-		}
+		s.placeHook(".husky/pre-push", old, string(old))
 	case exists(s.root, "lefthook.yml"):
 		s.say("note: lefthook.yml is not edited. Add this to it yourself:")
 		s.say("%s", "  pre-push:\n    commands:\n      code-intel:\n        run: code-intel changed")
@@ -281,12 +283,29 @@ func (s *state) prePush(repo *gitx.Repo) {
 		if content == "" {
 			content = "#!/bin/sh\n"
 		}
-		s.update(".githooks/pre-push", old, []byte(wiring.Upsert(content, wiring.HookBegin, wiring.HookEnd, wiring.HookBlock)), 0o755, "the code-intel block")
+		if !s.placeHook(".githooks/pre-push", old, content) {
+			return
+		}
 		if !samePath(hooks, ours) {
 			s.say("note: git does not read .githooks until you run this (init does not change your git config):")
 			s.say("  git config core.hooksPath .githooks")
 		}
 	}
+}
+
+// placeHook puts the block at the top of a hook, or, when the hook cannot be
+// edited safely, leaves it untouched and prints the block to paste by hand.
+// It reports whether the block is in place.
+func (s *state) placeHook(name string, old []byte, content string) bool {
+	updated, err := wiring.PlaceHook(content)
+	if err != nil {
+		s.failed = true
+		s.say("note: %s was not edited: %v. Add this block yourself, as the first command of a POSIX shell pre-push hook:", name, err)
+		s.say("%s", strings.TrimRight(wiring.HookBlock, "\n"))
+		return false
+	}
+	s.update(name, old, []byte(updated), 0o755, "the code-intel block")
+	return true
 }
 
 func samePath(a, b string) bool {

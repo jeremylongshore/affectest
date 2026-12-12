@@ -3,6 +3,8 @@
 package wiring
 
 import (
+	"fmt"
+	"path"
 	"strings"
 )
 
@@ -134,6 +136,149 @@ func UpsertDocs(content string) string {
 		return DocsBlock
 	}
 	return DocsBlock + "\n" + content
+}
+
+// POSIXShells are the interpreters a hook may name in its shebang for the
+// block to be put into it. A hook without a shebang is run by sh.
+var POSIXShells = []string{"sh", "bash", "dash", "zsh", "ksh"}
+
+// hookShell returns the interpreter a hook's shebang names ("sh" when there
+// is none) and whether the block can run in it.
+func hookShell(content string) (string, bool) {
+	if !strings.HasPrefix(content, "#!") {
+		return "sh", true
+	}
+	first, _, _ := strings.Cut(content, "\n")
+	fields := strings.Fields(strings.TrimSpace(first[2:]))
+	if len(fields) == 0 {
+		return "#!", false
+	}
+	interp := path.Base(fields[0])
+	if interp == "env" {
+		interp = ""
+		for _, f := range fields[1:] {
+			if !strings.HasPrefix(f, "-") && !strings.Contains(f, "=") {
+				interp = path.Base(f)
+				break
+			}
+		}
+	}
+	for _, sh := range POSIXShells {
+		if interp == sh {
+			return interp, true
+		}
+	}
+	return strings.TrimSpace(first), false
+}
+
+func trimEOL(line string) string { return strings.TrimRight(line, "\r\n") }
+
+// hookMarkers finds the block's marker lines. It is an error unless there is
+// no block, or exactly one start line followed later by one end line.
+func hookMarkers(lines []string) (begin, end int, err error) {
+	begin, end = -1, -1
+	begins, ends := 0, 0
+	for i, line := range lines {
+		switch trimEOL(line) {
+		case HookBegin:
+			begins++
+			begin = i
+		case HookEnd:
+			ends++
+			end = i
+		}
+	}
+	switch {
+	case begins == 0 && ends == 0:
+		return -1, -1, nil
+	case begins == 1 && ends == 1 && begin < end:
+		return begin, end, nil
+	}
+	return -1, -1, fmt.Errorf("its code-intel markers do not pair up (%d %q line(s), %d %q line(s))", begins, HookBegin, ends, HookEnd)
+}
+
+// header is the number of leading lines that run nothing: the shebang,
+// comments and blank lines, up to the block's start marker if there is one.
+func header(lines []string) int {
+	n := 0
+	for n < len(lines) {
+		trimmed := strings.TrimSpace(lines[n])
+		if trimEOL(lines[n]) == HookBegin || (trimmed != "" && !strings.HasPrefix(trimmed, "#")) {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// PlaceHook returns the hook with the block as its first command: directly
+// after the shebang and any leading comment and blank lines, so an exec or
+// exit further down cannot skip it. An existing block is moved there and
+// replaced. It refuses, returning an error and leaving the caller to print
+// the block, when the hook's shebang names an interpreter that is not a
+// POSIX shell or when the markers do not pair up (editing then could delete
+// the user's own lines).
+func PlaceHook(content string) (string, error) {
+	if interp, ok := hookShell(content); !ok {
+		return "", fmt.Errorf("it starts with %q, which is not a POSIX shell (%s)", interp, strings.Join(POSIXShells, ", "))
+	}
+	lines := strings.SplitAfter(content, "\n")
+	if len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	begin, end, err := hookMarkers(lines)
+	if err != nil {
+		return "", err
+	}
+	if begin >= 0 {
+		stop := end + 1
+		if stop < len(lines) && strings.TrimSpace(lines[stop]) == "" {
+			stop++ // the blank line PlaceHook puts after the block
+		}
+		lines = append(append([]string{}, lines[:begin]...), lines[stop:]...)
+	}
+	n := header(lines)
+	head := strings.Join(lines[:n], "")
+	if head != "" && !strings.HasSuffix(head, "\n") {
+		head += "\n"
+	}
+	rest := strings.Join(lines[n:], "")
+	if rest != "" {
+		rest = "\n" + rest
+	}
+	return head + HookBlock + rest, nil
+}
+
+// HookFirst reports whether a hook runs the current block before anything
+// else, and if not, why.
+func HookFirst(content string) (bool, string) {
+	if interp, ok := hookShell(content); !ok {
+		return false, fmt.Sprintf("it starts with %q, which is not a POSIX shell, so the block cannot run", interp)
+	}
+	lines := strings.SplitAfter(content, "\n")
+	begin, end, err := hookMarkers(lines)
+	switch {
+	case err != nil:
+		return false, err.Error()
+	case begin < 0:
+		return false, "it has no code-intel block"
+	case header(lines) != begin:
+		return false, "the code-intel block is not the first command, so the lines before it can skip it"
+	case strings.Join(lines[begin:end+1], "") != strings.TrimSuffix(HookBlock, "\n")+lineEnding(lines[end]):
+		return false, "the code-intel block is not the current one"
+	}
+	return true, "runs the check first"
+}
+
+func lineEnding(line string) string { return line[len(trimEOL(line)):] }
+
+// DocsMarkersOK reports whether the documentation markers pair up: none at
+// all, or one start line before one end line. Anything else is left alone,
+// because replacing "from the first start to the next end" could delete the
+// user's own text.
+func DocsMarkersOK(content string) bool {
+	begins, ends := strings.Count(content, DocsBegin), strings.Count(content, DocsEnd)
+	return (begins == 0 && ends == 0) || (begins == 1 && ends == 1 && strings.Index(content, DocsBegin) < strings.Index(content, DocsEnd))
 }
 
 // HasDocsBlock reports whether the documentation block is present.

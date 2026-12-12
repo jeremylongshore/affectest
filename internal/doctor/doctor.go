@@ -179,16 +179,31 @@ func examineRule(rule profile.Rule, root string, probe *runner.Runner, lookPath 
 	return report
 }
 
-// hook looks for the check in the places a pre-push hook can live.
+// hook looks for the check in the places a pre-push hook can live. A hook
+// file counts only when the current code-intel block is its first command;
+// lefthook.yml, which init does not edit, counts when it mentions the check.
 func hook(root string, repo *gitx.Repo) (bool, string) {
-	mentions := func(path string) bool {
+	// inspect returns found=false when the file is absent or has nothing to
+	// do with code-intel, so the search goes on to the next place.
+	inspect := func(path, name string) (found, wired bool, detail string) {
 		data, err := os.ReadFile(path)
-		return err == nil && wiring.MentionsCheck(string(data))
+		if err != nil {
+			return false, false, ""
+		}
+		content := string(data)
+		ok, why := wiring.HookFirst(content)
+		if ok {
+			return true, true, name + " " + why
+		}
+		if !strings.Contains(content, wiring.HookBegin) && !strings.Contains(content, wiring.HookEnd) && !wiring.MentionsCheck(content) {
+			return false, false, ""
+		}
+		return true, false, name + ": " + why + "; run: code-intel init"
 	}
-	if mentions(filepath.Join(root, ".husky", "pre-push")) {
-		return true, ".husky/pre-push runs the check"
+	if found, wired, detail := inspect(filepath.Join(root, ".husky", "pre-push"), ".husky/pre-push"); found {
+		return wired, detail
 	}
-	if mentions(filepath.Join(root, "lefthook.yml")) {
+	if data, err := os.ReadFile(filepath.Join(root, "lefthook.yml")); err == nil && wiring.MentionsCheck(string(data)) {
 		return true, "lefthook.yml mentions the check"
 	}
 	if repo == nil {
@@ -198,10 +213,10 @@ func hook(root string, repo *gitx.Repo) (bool, string) {
 	if err != nil {
 		return false, "git could not say where hooks live: " + err.Error()
 	}
-	if mentions(filepath.Join(hooks, "pre-push")) {
-		return true, display(root, hooks) + "/pre-push runs the check"
+	if found, wired, detail := inspect(filepath.Join(hooks, "pre-push"), display(root, hooks)+"/pre-push"); found {
+		return wired, detail
 	}
-	if mentions(filepath.Join(root, ".githooks", "pre-push")) {
+	if _, wired, _ := inspect(filepath.Join(root, ".githooks", "pre-push"), ".githooks/pre-push"); wired {
 		return false, ".githooks/pre-push runs the check, but git reads hooks from " + display(root, hooks) + "; run: git config core.hooksPath .githooks"
 	}
 	return false, "no pre-push hook runs the check; run: code-intel init"
