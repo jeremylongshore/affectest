@@ -74,12 +74,17 @@ say "checksum matches"
 if command -v cosign >/dev/null 2>&1; then
   curl -fsSL -o "$work/checksums.txt.sigstore.json" "$base/checksums.txt.sigstore.json" ||
     die "could not download the signature for checksums.txt"
-  cosign verify-blob \
+  # Releases carry a Sigstore v0.3 bundle (written by cosign 3). cosign 2.4 and
+  # later read it with --new-bundle-format; cosign 3 reads it either way and
+  # accepts the flag. Older cosign cannot read it and fails closed below.
+  if ! cosign verify-blob --new-bundle-format \
     --bundle "$work/checksums.txt.sigstore.json" \
     --certificate-identity "https://github.com/$repo/.github/workflows/release.yml@refs/tags/$tag" \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    "$work/checksums.txt" >/dev/null 2>&1 ||
-    die "the signature on checksums.txt did not verify; nothing installed"
+    "$work/checksums.txt" >/dev/null 2>&1; then
+    have="$(cosign version 2>/dev/null | awk '/GitVersion/ { print $2 }')"
+    die "the signature on checksums.txt did not verify with cosign ${have:-of unknown version} (cosign 2.4 or later is needed); nothing installed"
+  fi
   say "signature verified (signed by this repository's release workflow for $tag)"
 else
   say "cosign is not installed, so the signature was not checked (the checksum was)"
