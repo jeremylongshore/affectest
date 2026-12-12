@@ -24,7 +24,7 @@ jobs:
           go-version-file: go.mod
       - name: Test the exact commit being released
         run: go vet ./... && go test ./...
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4 # no v4 major tag exists
       - uses: anchore/sbom-action/download-syft@v0
       - uses: goreleaser/goreleaser-action@v7
         with:
