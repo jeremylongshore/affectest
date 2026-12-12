@@ -77,7 +77,7 @@ func TestInterruptCleansUpAndStopsTheChild(t *testing.T) {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { _, err := os.Stat(started); return err == nil }, "the profile's command to start\n"+out.String())
+	waitFor(t, func() bool { _, err := os.Stat(started); return err == nil }, "the profile's command to start") // out is still being written: not read here
 	if leftovers(t, tmp) != 1 {
 		t.Fatalf("expected the private index in %s while the command runs", tmp)
 	}
@@ -91,6 +91,7 @@ func TestInterruptCleansUpAndStopsTheChild(t *testing.T) {
 	case <-done:
 	case <-time.After(30 * time.Second):
 		_ = cmd.Process.Kill()
+		<-done
 		t.Fatalf("code-intel did not exit after SIGINT\n%s", out.String())
 	}
 	if code := cmd.ProcessState.ExitCode(); code != 130 {
