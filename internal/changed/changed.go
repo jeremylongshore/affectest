@@ -209,7 +209,17 @@ func Run(o Options) int {
 	// see. If any part of the key is unknown, nothing is cached.
 	passFile := ""
 	if snapshot != nil && mergeBase != "" {
-		if tree, err := snapshot.TreeID(); err == nil && tree != "" {
+		tree, err := snapshot.TreeID()
+		if err == nil && tree != "" {
+			if sub, err := snapshot.HasSubmodules(); err != nil {
+				say("note: no pass record is read or written: git could not say whether there are submodules: %v", err)
+				tree = ""
+			} else if sub {
+				say("note: no pass record is read or written: the repository has submodules, and the record's key cannot hold their working state")
+				tree = ""
+			}
+		}
+		if err == nil && tree != "" {
 			h := sha256.New()
 			fmt.Fprintf(h, "tree %s\nbase %s\nversion %s\nprofile %d\n", tree, mergeBase, o.Version, len(profileBytes))
 			h.Write(profileBytes)

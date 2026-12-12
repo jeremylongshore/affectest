@@ -42,8 +42,10 @@ repository root.
 
 Selects and runs the tests for the current change.
 
-1. Changed files are `git diff --name-only --no-renames <merge base of REF and HEAD>` (committed,
-   staged and unstaged work) plus untracked files that are not ignored. A rename is listed as its
+1. Changed files are `git diff --name-only --no-renames --ignore-submodules=none <merge base of REF
+   and HEAD>` (committed, staged and unstaged work) plus untracked files that are not ignored. A
+   submodule whose commit moved or whose work tree is dirty is listed as its path, whatever
+   `diff.ignoreSubmodules` or `ignore =` in `.gitmodules` says. A rename is listed as its
    old path and its new path, so both are judged. If git fails, or prints anything on stderr while
    listing (an unreadable directory is reported as a warning with exit status 0), the result is the
    full suite with git's message as the reason.
@@ -70,6 +72,7 @@ check-changed: run: pnpm exec vitest run --passWithNoTests apps/api/ packages/st
 `verdict:` is `none`, `narrowed` or `full`. `none` and `full` are followed by `reason:`; `narrowed`
 by one `rule:` line per rule that selected something. Then comes one `run:` line per command. A rule
 that has to run something to decide prints `probe:` or `select:` and the command before the verdict.
+A `note:` line says why a pass record was not used.
 Arguments are quoted for reading only; nothing is passed through a shell.
 
 `--print` stops there: no build or test command runs and nothing is written to the repository.
@@ -80,7 +83,9 @@ Without `--print`:
 - If this exact working state already passed, it says so and runs nothing. The record is keyed on
   the tree of the whole working state (tracked, staged and untracked files, staged into a temporary
   index, never your real one), the merge base, the profile's bytes and the tool's version. It is a
-  file under `<git dir>/code-intel/passes/`. Files that git ignores are not part of the key.
+  file under `<git dir>/code-intel/passes/`. Files that git ignores are not part of the key. In a
+  repository with submodules no record is read or written, and a `note:` line says so: a tree
+  records only the commit a submodule points at, not what is in its work tree.
 - Each run appends one line to `<git dir>/check-changed.log`: time, branch, verdict, exit code and a
   short detail.
 

@@ -768,3 +768,67 @@ func TestGitWarningsMeanFull(t *testing.T) {
 		}
 	}
 }
+
+// withSubmodule adds a submodule at sub/ to the fixture, with a rule that
+// takes it, and commits both. It returns the submodule's work tree.
+func withSubmodule(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t, func(p map[string]any) {
+		p["rules"] = append(p["rules"].([]any), map[string]any{
+			"name": "sub", "match": []string{"sub", "sub/**"}, "backend": "paths",
+			"run": [][]string{testhelper.Cmd("append", p["full"].(map[string]any)["run"].([][]string)[0][3], "sub-test")},
+		})
+	})
+	upstream := testhelper.Repo(t, map[string]string{"s.txt": "s\n"})
+	testhelper.Git(t, f.dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", upstream, "sub")
+	testhelper.Git(t, f.dir, "commit", "-q", "-m", "add a submodule")
+	return f
+}
+
+func TestSubmodulePointerChangeIsSeen(t *testing.T) {
+	t.Parallel()
+	for name, hide := range map[string]func(f *fixture){
+		".gitmodules ignore = all": func(f *fixture) {
+			testhelper.Git(t, f.dir, "config", "-f", ".gitmodules", "submodule.sub.ignore", "all")
+			testhelper.Git(t, f.dir, "commit", "-q", "-am", "ignore the submodule")
+		},
+		"diff.ignoreSubmodules = all": func(f *fixture) {
+			testhelper.Git(t, f.dir, "config", "diff.ignoreSubmodules", "all")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := withSubmodule(t)
+			hide(f)
+			sub := filepath.Join(f.dir, "sub")
+			testhelper.Write(t, sub, map[string]string{"s.txt": "moved\n"})
+			testhelper.Git(t, sub, "commit", "-q", "-am", "move the submodule")
+			code, out := f.run("--print")
+			if code != 0 {
+				t.Fatalf("exit %d\n%s", code, out)
+			}
+			f.expect(out, "narrowed", "sub: sub")
+		})
+	}
+}
+
+func TestSubmoduleStateIsNeverCached(t *testing.T) {
+	t.Parallel()
+	f := withSubmodule(t)
+	sub := filepath.Join(f.dir, "sub")
+	for i, state := range []string{"dirty state one\n", "dirty state two\n"} {
+		testhelper.Write(t, sub, map[string]string{"s.txt": state})
+		code, out := f.run()
+		if code != 0 || strings.Contains(out, "already passed") {
+			t.Fatalf("run %d: two different states inside a submodule must not share a pass record: exit %d\n%s", i, code, out)
+		}
+		if notes := field(out, "note:"); len(notes) != 1 || !strings.Contains(notes[0], "submodule") {
+			t.Errorf("run %d: the output must say why no pass record is used\n%s", i, out)
+		}
+	}
+	if got := f.logged(); !reflect.DeepEqual(got, []string{"sub-test", "sub-test"}) {
+		t.Errorf("ran %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, ".git", "code-intel", "passes")); !os.IsNotExist(err) {
+		t.Errorf("a pass record was written for a repository with submodules (%v)", err)
+	}
+}

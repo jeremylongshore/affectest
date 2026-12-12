@@ -236,7 +236,9 @@ func (s *Snapshot) git(args ...string) (string, error) {
 // judged by the rules too. Any git failure is returned, never swallowed: an
 // empty list only means "nothing changed" when both commands succeeded.
 func (s *Snapshot) ChangedFiles(base string) ([]string, error) {
-	diff, err := s.git("diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", base, "--")
+	// --ignore-submodules=none: diff.ignoreSubmodules and a .gitmodules
+	// "ignore = all" would otherwise hide a moved or dirty submodule.
+	diff, err := s.git("diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", base, "--")
 	if err != nil {
 		return nil, err
 	}
@@ -265,4 +267,21 @@ func (s *Snapshot) TreeID() (string, error) {
 	}
 	out, err := s.git("write-tree")
 	return strings.TrimSpace(out), err
+}
+
+// HasSubmodules reports whether the private index holds any submodule
+// (gitlink) entry. A tree id records only the commit a submodule points at,
+// not the state of its work tree, so it cannot key a pass record for a
+// repository with submodules.
+func (s *Snapshot) HasSubmodules() (bool, error) {
+	out, err := s.git("ls-files", "--stage", "-z")
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range strings.Split(out, "\x00") {
+		if strings.HasPrefix(entry, "160000 ") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
