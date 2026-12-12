@@ -34,13 +34,14 @@ func selectBeside(rule profile.Rule, files []string, o Options) (string, [][]str
 	}
 	sort.Strings(tests)
 
+	args := argPaths(tests)
 	var run [][]string
 	for _, cmd := range append(append([][]string{}, rule.Run...), rule.Also...) {
 		if !containsArg(cmd, "{test}") {
-			run = append(run, expand(cmd, map[string][]string{"{tests}": tests}))
+			run = append(run, expand(cmd, map[string][]string{"{tests}": args}))
 			continue
 		}
-		for _, t := range tests {
+		for _, t := range args {
 			run = append(run, expand(cmd, map[string][]string{"{test}": {t}}))
 		}
 	}

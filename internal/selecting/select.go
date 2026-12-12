@@ -158,7 +158,33 @@ func selectPaths(rule profile.Rule, files []string, o Options) (string, [][]stri
 	if len(shown) > 8 {
 		shown, extra = shown[:8], fmt.Sprintf(" (+%d more)", len(files)-8)
 	}
-	return strings.Join(shown, " ") + extra, expandAll(rule, map[string][]string{"{files}": files}), ""
+	return strings.Join(shown, " ") + extra, expandAll(rule, map[string][]string{"{files}": argPaths(files)}), ""
+}
+
+// argPaths prepares repository paths for use as arguments. A path that
+// starts with "-" (a file named "--config=evil.ts") would be read as an
+// option, so it is passed as "./<path>", which names the same file.
+func argPaths(paths []string) []string {
+	out := make([]string, len(paths))
+	for i, p := range paths {
+		if strings.HasPrefix(p, "-") {
+			p = "./" + p
+		}
+		out[i] = p
+	}
+	return out
+}
+
+// optionLike returns a reason when a name about to be expanded into a
+// command starts with "-": unlike a path, a package name has no harmless
+// spelling that keeps it from being read as an option.
+func optionLike(rule, kind string, names []string) string {
+	for _, n := range names {
+		if strings.HasPrefix(n, "-") {
+			return fmt.Sprintf("rule %s: %s %q starts with \"-\", so it would be read as an option", rule, kind, n)
+		}
+	}
+	return ""
 }
 
 func firstRule(rules []profile.Rule, f string) int {

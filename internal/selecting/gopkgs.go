@@ -117,6 +117,9 @@ func selectGo(rule profile.Rule, files []string, o Options) (string, [][]string,
 		packages = append(packages, p)
 	}
 	sort.Strings(packages)
+	if why := optionLike(rule.Name, "package", packages); why != "" {
+		return "", nil, why
+	}
 	return strings.Join(packages, " "), expandAll(rule, map[string][]string{"{packages}": packages}), ""
 }
 

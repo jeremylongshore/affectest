@@ -397,3 +397,49 @@ func TestGoNestedModuleMeansFull(t *testing.T) {
 		t.Errorf("a root-module file: got %+v", s)
 	}
 }
+
+func TestNamesThatLookLikeOptions(t *testing.T) {
+	root := testhelper.TempDir(t)
+	testhelper.Write(t, root, map[string]string{
+		"-u.ts": "", "--config=evil.ts": "", "src/-fine.ts": "",
+		"-x.sh": "", "-x.test.sh": "",
+		"-pkg/package.json": `{"name":"dash-dir"}`, "ok/package.json": `{"name":"-evil"}`, "plain/package.json": `{"name":"plain"}`,
+	})
+
+	paths := parse(t, base+`{"name":"related","match":["**"],"backend":"paths","run":[["vitest","related","{files}"]]}]}`)
+	s := Select(paths, []string{"--config=evil.ts", "-u.ts", "src/-fine.ts"}, "", Options{Root: root})
+	if want := [][]string{{"vitest", "related", "./--config=evil.ts", "./-u.ts", "src/-fine.ts"}}; s.Verdict != Narrowed || !reflect.DeepEqual(s.Run, want) {
+		t.Errorf("{files}: got %v %v, want %v", s.Verdict, s.Run, want)
+	}
+
+	beside := parse(t, base+`{"name":"beside","match":["**"],"backend":"beside","candidates":["{dir}/{stem}.test{ext}"],"run":[["bash","{test}"],["runner","{tests}"]]}]}`)
+	s = Select(beside, []string{"-x.sh"}, "", Options{Root: root})
+	if want := [][]string{{"bash", "./-x.test.sh"}, {"runner", "./-x.test.sh"}}; s.Verdict != Narrowed || !reflect.DeepEqual(s.Run, want) {
+		t.Errorf("{test}/{tests}: got %v %v, want %v", s.Verdict, s.Run, want)
+	}
+
+	ws := `{"name":"ws","match":["**"],"backend":"js-workspace","package_roots":["*"],`
+	dirs := parse(t, base+ws+`"run":[["vitest","{dirs}"]]}]}`)
+	s = Select(dirs, []string{"-pkg/a.ts", "plain/b.ts"}, "", Options{Root: root})
+	if want := [][]string{{"vitest", "./-pkg/", "plain/"}}; s.Verdict != Narrowed || !reflect.DeepEqual(s.Run, want) {
+		t.Errorf("{dirs}: got %v %v, want %v", s.Verdict, s.Run, want)
+	}
+	for _, placeholder := range []string{"{names}", "{filters}"} {
+		named := parse(t, base+ws+`"run":[["pnpm","`+placeholder+`","test"]]}]}`)
+		s = Select(named, []string{"ok/a.ts"}, "", Options{Root: root})
+		if s.Verdict != Full || s.Reason != `rule ws: package name "-evil" starts with "-", so it would be read as an option` {
+			t.Errorf("%s: got %s %q", placeholder, s.Verdict, s.Reason)
+		}
+	}
+	// A rule that does not pass names along is not affected by them.
+	if s = Select(dirs, []string{"ok/a.ts"}, "", Options{Root: root}); s.Verdict != Narrowed {
+		t.Errorf("{dirs} with an odd name elsewhere: got %+v", s)
+	}
+
+	goRule := parse(t, base+`{"name":"go","match":["**"],"backend":"go-packages","run":[["go","test","{packages}"]]}]}`)
+	listing := `{"ImportPath":"-m","Dir":` + string(mustJSON(t, root)) + `}`
+	s = Select(goRule, []string{"a.go"}, "", Options{Root: root, Exec: &fakeExec{out: []byte(listing)}})
+	if s.Verdict != Full || s.Reason != `rule go: package "-m" starts with "-", so it would be read as an option` {
+		t.Errorf("{packages}: got %s %q", s.Verdict, s.Reason)
+	}
+}

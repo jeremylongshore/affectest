@@ -82,7 +82,12 @@ func selectWorkspace(rule profile.Rule, files []string, o Options) (string, [][]
 			filters = append(filters, "--filter", p.name)
 		}
 	}
-	values := map[string][]string{"{dirs}": slashed, "{names}": names, "{filters}": filters}
+	if usesPlaceholder(rule, "{names}") || usesPlaceholder(rule, "{filters}") {
+		if why := optionLike(rule.Name, "package name", names); why != "" {
+			return "", nil, why
+		}
+	}
+	values := map[string][]string{"{dirs}": argPaths(slashed), "{names}": names, "{filters}": filters}
 	return strings.Join(dirs, " "), expandAll(rule, values), ""
 }
 

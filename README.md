@@ -249,7 +249,8 @@ A backend that cannot answer returns the full suite, with its reason.
 ### `paths`
 
 If any changed file matches, the rule's commands run. An argv element that is exactly `{files}`
-expands to the matching changed files, one argument each. A rule that uses `{files}` cannot be asked
+expands to the matching changed files, one argument each. A path that starts with `-` is passed as
+`./<path>`, so a file named `--config=x.ts` reaches the command as a file, not an option. A rule that uses `{files}` cannot be asked
 about a file that no longer exists, so a deleted file under such a rule means the full suite.
 
 `requires` works with every backend: each probe runs first, and a probe that exits non-zero or
@@ -262,7 +263,8 @@ selected: `{dir}` is the file's directory, `{base}` its name, `{stem}` the name 
 extension, `{ext}` that extension with its dot. A changed file that is itself shaped like a
 candidate (`scripts/test-foo.sh` for `{dir}/test-{base}`) is its own test. A changed file with no
 existing test means the full suite (`<file> has no test beside it`). A command with `{test}` runs
-once per selected test; one with `{tests}` runs once with all of them.
+once per selected test; one with `{tests}` runs once with all of them. A test path that starts with
+`-` is passed as `./<path>`.
 
 ### `js-workspace`
 
@@ -271,8 +273,11 @@ Packages are the directories that match `package_roots` and contain a `package.j
 directory. The dependency graph is read from the manifests: a package depends on another when the
 other's `name` is a key in its `dependencies`, `devDependencies`, `peerDependencies` or
 `optionalDependencies`. The changed packages and everything that depends on them, directly or not,
-are selected. `{dirs}` expands to the selected directories, each with a trailing `/`; `{names}` to
-their package names; `{filters}` to `--filter <name>` pairs.
+are selected. `{dirs}` expands to the selected directories, each with a trailing `/` (and a leading
+`./` when the directory starts with `-`); `{names}` to their package names; `{filters}` to
+`--filter <name>` pairs. A selected package whose name starts with `-` means the full suite when the
+rule uses `{names}` or `{filters}`, because a name has no spelling that keeps it from being read as an
+option.
 
 Full suite instead when: a file sits in a package-shaped directory that has no `package.json` (a
 package was added or removed); a file is under no package; any manifest in the workspace is
@@ -286,7 +291,8 @@ packages, run them from `also`.
 Runs `go list -json ./...` at the repository root, with `GOPROXY=off` so that listing downloads
 nothing. Each changed file belongs to the listed package whose directory is its nearest ancestor.
 Those packages and every package that imports them, directly or not (`Imports`, `TestImports`,
-`XTestImports`), are selected. `{packages}` expands to their import paths, sorted. Full suite
+`XTestImports`), are selected. `{packages}` expands to their import paths, sorted (an import path
+that starts with `-` means the full suite). Full suite
 instead when `go list` fails, a changed file is under no listed package, a changed file sits below
 a directory with its own `go.mod` before any listed package is reached (a nested module, whose
 packages `go list` at the root does not report), or a changed file is a `go.mod`, `go.sum`,
@@ -320,7 +326,8 @@ script.
 In detail:
 
 - Commands are argv arrays started directly. Nothing is ever given to a shell, so a file name or a
-  placeholder value cannot become shell syntax.
+  placeholder value cannot become shell syntax. Expanded paths that start with `-` get a `./` prefix
+  and expanded names that start with `-` mean the full suite, so they cannot become options either.
 - Besides the profile's commands, the tool itself starts only `git` and, for a `go-packages` rule,
   `go list -json ./...` with the module proxy switched off. It opens no network connection itself.
   The commands in your profile can do whatever they do, and in a partial clone git may fetch
