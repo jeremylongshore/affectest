@@ -1,0 +1,59 @@
+# Release build: static binaries for Linux, macOS and Windows, a checksum file,
+# an SBOM per archive, and a keyless cosign signature over the checksum file.
+# Run by .github/workflows/release.yml on a version tag. Local dry run:
+#   goreleaser release --snapshot --clean --skip=sign
+version: 2
+project_name: code-intel
+
+builds:
+  - id: code-intel
+    main: ./cmd/code-intel
+    binary: code-intel
+    env:
+      - CGO_ENABLED=0
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version=v{{ .Version }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+sboms:
+  - id: archives
+    artifacts: archive
+
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - --yes
+      - --bundle=${signature}
+      - ${artifact}
+
+release:
+  prerelease: auto
+
+changelog:
+  use: github
+  filters:
+    exclude:
+      - "^chore\\(beads\\)"
