@@ -3,10 +3,12 @@ package selecting
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeremylongshore/code-intel/internal/profile"
 	"github.com/jeremylongshore/code-intel/internal/testhelper"
@@ -441,5 +443,39 @@ func TestNamesThatLookLikeOptions(t *testing.T) {
 	s = Select(goRule, []string{"a.go"}, "", Options{Root: root, Exec: &fakeExec{out: []byte(listing)}})
 	if s.Verdict != Full || s.Reason != `rule go: package "-m" starts with "-", so it would be read as an option` {
 		t.Errorf("{packages}: got %s %q", s.Verdict, s.Reason)
+	}
+}
+
+func TestPackageDirsDoesNotFollowSymlinks(t *testing.T) {
+	root := workspace(t)
+	testhelper.Write(t, root, map[string]string{"elsewhere/pkg/package.json": `{"name":"@x/elsewhere"}`})
+	for link, target := range map[string]string{
+		"apps/api/loop-a": ".",                // two loops: the walk would branch at every level
+		"apps/api/loop-b": "..",               //
+		"apps/linked":     "../elsewhere/pkg", // a package reached only through a link
+	} {
+		if err := os.Symlink(target, filepath.Join(root, filepath.FromSlash(link))); err != nil {
+			t.Skipf("cannot create symlinks here: %v", err)
+		}
+	}
+	done := make(chan []string, 1)
+	go func() { done <- PackageDirs(root, []string{"apps/**"}) }()
+	select {
+	case got := <-done:
+		if want := []string{"apps", "apps/api", "apps/solo", "apps/web"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("PackageDirs = %v, want %v (symlinked directories are not followed)", got, want)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("PackageDirs did not return within 10s: it is following a symlink loop")
+	}
+}
+
+func TestPackageDirsDepthCap(t *testing.T) {
+	root := t.TempDir()
+	deep := strings.Repeat("d/", maxPackageDepth+5) + "package.json"
+	testhelper.Write(t, root, map[string]string{deep: `{"name":"deep"}`})
+	got := PackageDirs(root, []string{"**"})
+	if len(got) != maxPackageDepth {
+		t.Errorf("listed %d directories, want the cap of %d", len(got), maxPackageDepth)
 	}
 }

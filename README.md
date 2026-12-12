@@ -269,7 +269,9 @@ once per selected test; one with `{tests}` runs once with all of them. A test pa
 ### `js-workspace`
 
 Packages are the directories that match `package_roots` and contain a `package.json`
-(`node_modules` is skipped). Each changed file belongs to the package with the longest matching
+(`node_modules` is skipped). A directory reached through a symlink is not followed, and patterns are
+followed at most 64 directories deep; a change in a package found neither way is under no package,
+so it means the full suite. Each changed file belongs to the package with the longest matching
 directory. The dependency graph is read from the manifests: a package depends on another when the
 other's `name` is a key in its `dependencies`, `devDependencies`, `peerDependencies` or
 `optionalDependencies`. The changed packages and everything that depends on them, directly or not,

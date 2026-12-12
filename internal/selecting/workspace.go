@@ -133,8 +133,15 @@ func readWorkspace(root string, roots []string) ([]wsPackage, string) {
 	return pkgs, ""
 }
 
+// maxPackageDepth bounds how deep a package-root pattern is followed. Symlinked
+// directories are never followed, so a loop cannot occur; the cap is a second
+// guard. A package deeper than this is not found, so a change inside it is
+// "not inside any workspace package": the full suite.
+const maxPackageDepth = 64
+
 // PackageDirs lists the directories that match the package-root patterns,
-// sorted, as slash paths relative to root. node_modules and .git are skipped.
+// sorted, as slash paths relative to root. node_modules and .git are skipped,
+// and so is any directory reached through a symlink.
 func PackageDirs(root string, patterns []string) []string {
 	seen := map[string]bool{}
 	for _, p := range patterns {
@@ -155,6 +162,9 @@ func expandDirs(root, rel string, segs []string, out map[string]bool) {
 		}
 		return
 	}
+	if strings.Count(rel, "/")+1 > maxPackageDepth && rel != "" {
+		return
+	}
 	seg := segs[0]
 	if seg != "**" && !glob.HasWildcard(seg) {
 		if next := path.Join(rel, seg); isDir(root, next) {
@@ -169,7 +179,8 @@ func expandDirs(root, rel string, segs []string, out map[string]bool) {
 	for _, e := range entries {
 		name := e.Name()
 		next := path.Join(rel, name)
-		if name == "node_modules" || name == ".git" || !isDir(root, next) {
+		// e.IsDir is false for a symlink, whatever it points at.
+		if name == "node_modules" || name == ".git" || !e.IsDir() || strings.Count(next, "/")+1 > maxPackageDepth {
 			continue
 		}
 		if seg == "**" {
@@ -192,7 +203,8 @@ func packageShapedDir(patterns []string, file string) string {
 	return ""
 }
 
+// isDir reports whether rel is a directory itself, not a symlink to one.
 func isDir(root, rel string) bool {
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel)))
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
 	return err == nil && info.IsDir()
 }
