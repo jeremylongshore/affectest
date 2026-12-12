@@ -62,7 +62,7 @@ func TestOpenFromASubdirectoryAndAWorktree(t *testing.T) {
 	}
 }
 
-func TestChangedFilesAndTreeID(t *testing.T) {
+func TestChangedFilesAndStage(t *testing.T) {
 	dir := testhelper.Repo(t, map[string]string{
 		"kept.txt": "kept\n", "edited.txt": "old\n", "deleted.txt": "x\n", "moved.txt": "moved content\n", ".gitignore": "ignored/\n",
 	})
@@ -88,9 +88,13 @@ func TestChangedFilesAndTreeID(t *testing.T) {
 		t.Errorf("changed files %q, %v\nwant          %q", files, err, want)
 	}
 
-	tree, err := snap.TreeID()
+	staged, err := snap.Stage(base)
+	tree := staged.Tree
 	if err != nil || len(tree) < 40 {
 		t.Fatalf("tree id %q, %v", tree, err)
+	}
+	if !reflect.DeepEqual(staged.Files, want) || staged.Submodules {
+		t.Errorf("staged files %q (submodules %v)\nwant         %q", staged.Files, staged.Submodules, want)
 	}
 	listing := testhelper.Git(t, dir, "ls-tree", "-r", "--name-only", "-z", tree)
 	if !strings.Contains(listing, "untracked ü.txt") || strings.Contains(listing, "ignored/") || strings.Contains(listing, "deleted.txt") {
@@ -103,14 +107,14 @@ func TestChangedFilesAndTreeID(t *testing.T) {
 	// Same working state, same id; one more byte, another id.
 	again, _ := repo.Snapshot()
 	defer again.Close()
-	if id, _ := again.TreeID(); id != tree {
-		t.Errorf("tree id is not stable: %s then %s", tree, id)
+	if st, _ := again.Stage(base); st.Tree != tree {
+		t.Errorf("tree id is not stable: %s then %s", tree, st.Tree)
 	}
 	testhelper.Write(t, dir, map[string]string{"new dir/untracked ü.txt": "u!\n"})
 	third, _ := repo.Snapshot()
 	defer third.Close()
-	if id, _ := third.TreeID(); id == tree || id == "" {
-		t.Errorf("tree id did not change with the content: %s", id)
+	if st, _ := third.Stage(base); st.Tree == tree || st.Tree == "" {
+		t.Errorf("tree id did not change with the content: %s", st.Tree)
 	}
 
 	if _, err := snap.ChangedFiles("no-such-commit"); err == nil {

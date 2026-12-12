@@ -230,9 +230,10 @@ func (s *Snapshot) git(args ...string) (string, error) {
 	return s.repo.strict(s.repo.Root, []string{"GIT_INDEX_FILE=" + s.index}, append([]string{"-c", "core.safecrlf=false"}, args...)...)
 }
 
-// ChangedFiles lists every path that differs between base and the working
-// tree (committed, staged and unstaged) plus untracked files that are not
-// ignored. Renames are listed as a delete and an add, so the old path is
+// ChangedFiles lists, without writing anything, every path that differs
+// between base and the working tree (committed, staged and unstaged) plus
+// untracked files that are not ignored. It serves --print; a real run uses
+// Stage. Renames are listed as a delete and an add, so the old path is
 // judged by the rules too. Any git failure is returned, never swallowed: an
 // empty list only means "nothing changed" when both commands succeeded.
 func (s *Snapshot) ChangedFiles(base string) ([]string, error) {
@@ -246,42 +247,71 @@ func (s *Snapshot) ChangedFiles(base string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return splitUnique(diff + untracked), nil
+}
+
+// Staged is the working state staged into the private index.
+type Staged struct {
+	Tree       string   // tree id of the whole working state
+	Files      []string // paths that differ between base and Tree
+	Submodules bool     // Tree holds at least one submodule (gitlink)
+}
+
+// Stage stages the whole working state (tracked, staged and untracked files
+// that are not ignored) into the private index, writes its tree, and lists
+// the paths that differ between base and that tree. The list and the tree
+// describe one state, so a pass record keyed on Tree is about exactly what
+// was selected; an edit made while the tool runs is in neither.
+//
+// A tree records only the commit a submodule points at. When there are
+// submodules, the paths whose work tree differs from the staged state are
+// added too, so a dirty submodule is selected; such a tree must not key a
+// pass record (see Submodules).
+//
+// It writes objects to the object store, never the real index.
+func (s *Snapshot) Stage(base string) (Staged, error) {
+	var st Staged
+	if _, err := s.git("add", "-A"); err != nil {
+		return st, err
+	}
+	out, err := s.git("write-tree")
+	if err != nil {
+		return st, err
+	}
+	st.Tree = strings.TrimSpace(out)
+	diff, err := s.git("diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", base, st.Tree, "--")
+	if err != nil {
+		return st, err
+	}
+	stage, err := s.git("ls-files", "--stage", "-z")
+	if err != nil {
+		return st, err
+	}
+	for _, entry := range strings.Split(stage, "\x00") {
+		if strings.HasPrefix(entry, "160000 ") {
+			st.Submodules = true
+			break
+		}
+	}
+	dirty := ""
+	if st.Submodules {
+		if dirty, err = s.git("diff", "--name-only", "--no-renames", "--no-ext-diff", "--ignore-submodules=none", "-z", "--"); err != nil {
+			return st, err
+		}
+	}
+	st.Files = splitUnique(diff + dirty)
+	return st, nil
+}
+
+func splitUnique(nulSeparated string) []string {
 	seen := map[string]bool{}
 	var files []string
-	for _, f := range strings.Split(diff+untracked, "\x00") {
+	for _, f := range strings.Split(nulSeparated, "\x00") {
 		if f != "" && !seen[f] {
 			seen[f] = true
 			files = append(files, f)
 		}
 	}
 	sort.Strings(files)
-	return files, nil
-}
-
-// TreeID stages the whole working state (tracked, staged and untracked files
-// that are not ignored) into the temporary index and returns its tree id.
-// It writes objects to the object store, never the real index.
-func (s *Snapshot) TreeID() (string, error) {
-	if _, err := s.git("add", "-A"); err != nil {
-		return "", err
-	}
-	out, err := s.git("write-tree")
-	return strings.TrimSpace(out), err
-}
-
-// HasSubmodules reports whether the private index holds any submodule
-// (gitlink) entry. A tree id records only the commit a submodule points at,
-// not the state of its work tree, so it cannot key a pass record for a
-// repository with submodules.
-func (s *Snapshot) HasSubmodules() (bool, error) {
-	out, err := s.git("ls-files", "--stage", "-z")
-	if err != nil {
-		return false, err
-	}
-	for _, entry := range strings.Split(out, "\x00") {
-		if strings.HasPrefix(entry, "160000 ") {
-			return true, nil
-		}
-	}
-	return false, nil
+	return files
 }

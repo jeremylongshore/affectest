@@ -32,6 +32,7 @@ func Main(m *testing.M) {
 // Cmd is the argv of a stand-in command. Operations, read left to right:
 //
 //	append FILE TEXT   add a line to FILE
+//	put FILE TEXT      replace FILE's content with TEXT and a newline
 //	args FILE ARGS...  add one line holding every remaining argument, then stop
 //	cat FILE           copy FILE to stdout
 //	gitenv FILE        add the name of every repository-binding variable it sees
@@ -51,6 +52,12 @@ func script(ops []string) int {
 		switch {
 		case op == "append" && len(ops) >= 2:
 			appendLine(ops[0], ops[1])
+			ops = ops[2:]
+		case op == "put" && len(ops) >= 2:
+			if err := os.WriteFile(ops[0], []byte(ops[1]+"\n"), 0o644); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 3
+			}
 			ops = ops[2:]
 		case op == "args" && len(ops) >= 1:
 			appendLine(ops[0], strings.Join(ops[1:], " "))

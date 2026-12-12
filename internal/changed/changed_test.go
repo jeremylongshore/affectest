@@ -832,3 +832,72 @@ func TestSubmoduleStateIsNeverCached(t *testing.T) {
 		t.Errorf("a pass record was written for a repository with submodules (%v)", err)
 	}
 }
+
+func TestPassKeyDescribesTheSelectedTree(t *testing.T) {
+	t.Parallel()
+	// The probe edits a file in another rule's territory while the tool is
+	// deciding: the edit lands after the changed files were listed. The pass
+	// record must describe what was selected, so the next run, which sees
+	// the edit, cannot be a cache hit.
+	var target string
+	f := newFixture(t, func(p map[string]any) {
+		p["rules"].([]any)[2].(map[string]any)["requires"] = [][]string{testhelper.Cmd("put", "TARGET", "export const late = 1")}
+	})
+	target = filepath.Join(f.dir, "apps", "solo", "src", "a.ts")
+	data, _ := os.ReadFile(filepath.Join(f.dir, ".code-intel.json"))
+	quoted, _ := json.Marshal(target)
+	f.write(".code-intel.json", strings.Replace(string(data), `"TARGET"`, string(quoted), 1))
+	testhelper.Git(t, f.dir, "commit", "-q", "-am", "point the probe at the target")
+
+	f.write("plugin/tool.py", "changed\n")
+	if code, out := f.run(); code != 0 {
+		t.Fatalf("first run: exit %d\n%s", code, out)
+	}
+	code, out := f.run()
+	if code != 0 || strings.Contains(out, "already passed") {
+		t.Fatalf("second run: the edit to apps/solo was never tested, so this must not be a cache hit: exit %d\n%s", code, out)
+	}
+	if rules := field(out, "rule:"); !reflect.DeepEqual(rules, []string{"workspace packages: apps/solo", "plugin: plugin/tool.py"}) {
+		t.Errorf("rules %q\n%s", rules, out)
+	}
+}
+
+func TestPassKeyHoldsTheVerdictAndCommands(t *testing.T) {
+	t.Parallel()
+	f, listing := goFixture(t)
+	f.write("leaf/a.go", "package leaf // changed\n")
+	if code, out := f.runGo(testhelper.Cmd("cat", listing)); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	// Same tree, same profile: but go list now fails, so the answer is the
+	// full suite, which has not passed.
+	code, out := f.runGo(testhelper.Cmd("exit", "1"))
+	if code != 0 || strings.Contains(out, "already passed") || field(out, "verdict:")[0] != "full" {
+		t.Fatalf("a different verdict must not reuse the record: exit %d\n%s", code, out)
+	}
+	if want := []string{"go-test m/leaf", "full-test"}; !reflect.DeepEqual(f.logged(), want) {
+		t.Errorf("ran %v, want %v", f.logged(), want)
+	}
+}
+
+func TestDevBuildNeverCaches(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	f.write("apps/solo/src/a.ts", "changed\n")
+	for i := 0; i < 2; i++ {
+		var out bytes.Buffer
+		code := Run(Options{Args: []string{"--base", "HEAD"}, Dir: f.dir, Env: f.env, Stdout: &out, Stderr: &out, Version: "dev"})
+		if code != 0 || strings.Contains(out.String(), "already passed") {
+			t.Fatalf("run %d: exit %d\n%s", i, code, out.String())
+		}
+		if notes := field(out.String(), "note:"); len(notes) != 1 || !strings.Contains(notes[0], "dev") {
+			t.Errorf("run %d: the output must say why no pass record is used\n%s", i, out.String())
+		}
+	}
+	if got := len(f.logged()); got != 6 {
+		t.Errorf("ran %d commands, want two runs of 3: %v", got, f.logged())
+	}
+	if _, err := os.Stat(filepath.Join(f.dir, ".git", "code-intel", "passes")); !os.IsNotExist(err) {
+		t.Errorf("a dev build wrote a pass record (%v)", err)
+	}
+}

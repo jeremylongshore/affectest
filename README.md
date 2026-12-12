@@ -80,10 +80,15 @@ Probes and `go list` still run, because the verdict depends on them.
 
 Without `--print`:
 
-- If this exact working state already passed, it says so and runs nothing. The record is keyed on
-  the tree of the whole working state (tracked, staged and untracked files, staged into a temporary
-  index, never your real one), the merge base, the profile's bytes and the tool's version. It is a
-  file under `<git dir>/code-intel/passes/`. Files that git ignores are not part of the key. In a
+- The whole working state (tracked, staged and untracked files) is first staged into a temporary
+  index, never your real one, and written as a tree. The changed files are then the difference
+  between the merge base and that tree, so what is selected and what a pass record describes are
+  one state; an edit made while the tool is deciding is in neither.
+- If this exact working state already passed with the same decision, it says so and runs nothing.
+  The record is keyed on that tree, the merge base, the verdict, the exact list of commands, the
+  profile's bytes and the tool's version. It is a file under `<git dir>/code-intel/passes/`. Files
+  that git ignores are not part of the key. A development build (version `dev`) never reads or
+  writes a record, and a `note:` line says so. In a
   repository with submodules no record is read or written, and a `note:` line says so: a tree
   records only the commit a submodule points at, not what is in its work tree.
 - Each run appends one line to `<git dir>/check-changed.log`: time, branch, verdict, exit code and a

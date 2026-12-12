@@ -4,6 +4,7 @@ package changed
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -161,20 +162,28 @@ func Run(o Options) int {
 		Notice: func(kind string, argv []string) { say("%s: %s", kind, runner.Quote(argv)) }}
 
 	var files []string
-	var snapshot *gitx.Snapshot
-	fullReason, mergeBase := "", ""
+	fullReason, mergeBase, tree, submodules := "", "", "", false
 	if args.explicit {
 		if files, err = explicitFiles(args.files); err != nil {
 			return fail("%v", err)
 		}
 	} else if mergeBase, err = repo.MergeBase(baseRef); err != nil {
 		mergeBase, fullReason = "", "cannot find a merge base with "+baseRef
-	} else if snapshot, err = repo.Snapshot(); err != nil {
+	} else if snapshot, err := repo.Snapshot(); err != nil {
 		fullReason = "git could not list the changed files: " + err.Error()
 	} else {
 		defer snapshot.Close()
-		if files, err = snapshot.ChangedFiles(mergeBase); err != nil {
-			files, fullReason = nil, "git could not list the changed files: "+err.Error()
+		if args.print {
+			files, err = snapshot.ChangedFiles(mergeBase) // writes nothing
+		} else {
+			// Stage first and take the changed files from the staged tree,
+			// so the selection and the pass record's key are one state.
+			var st gitx.Staged
+			st, err = snapshot.Stage(mergeBase)
+			files, tree, submodules = st.Files, st.Tree, st.Submodules
+		}
+		if err != nil {
+			files, tree, fullReason = nil, "", "git could not list the changed files: "+err.Error()
 		}
 	}
 
@@ -206,25 +215,22 @@ func Run(o Options) int {
 	}
 
 	// The pass record is keyed on the exact working state the commands will
-	// see. If any part of the key is unknown, nothing is cached.
+	// see and on exactly what was decided about it. If any part of the key
+	// is unknown, nothing is cached.
 	passFile := ""
-	if snapshot != nil && mergeBase != "" {
-		tree, err := snapshot.TreeID()
-		if err == nil && tree != "" {
-			if sub, err := snapshot.HasSubmodules(); err != nil {
-				say("note: no pass record is read or written: git could not say whether there are submodules: %v", err)
-				tree = ""
-			} else if sub {
-				say("note: no pass record is read or written: the repository has submodules, and the record's key cannot hold their working state")
-				tree = ""
-			}
-		}
-		if err == nil && tree != "" {
-			h := sha256.New()
-			fmt.Fprintf(h, "tree %s\nbase %s\nversion %s\nprofile %d\n", tree, mergeBase, o.Version, len(profileBytes))
-			h.Write(profileBytes)
-			passFile = filepath.Join(repo.CommonDir, "code-intel", "passes", fmt.Sprintf("%x", h.Sum(nil)))
-		}
+	switch {
+	case tree == "" || mergeBase == "":
+	case o.Version == "" || o.Version == "dev":
+		say("note: no pass record is read or written: this is a development build (version %q), and two such builds cannot be told apart", o.Version)
+	case submodules:
+		say("note: no pass record is read or written: the repository has submodules, and the record's key cannot hold their working state")
+	default:
+		commands, _ := json.Marshal(sel.Commands())
+		h := sha256.New()
+		fmt.Fprintf(h, "code-intel pass record 2\ntree %s\nbase %s\nversion %s\nverdict %s\ncommands %s\nprofile %d\n",
+			tree, mergeBase, o.Version, sel.Verdict, commands, len(profileBytes))
+		h.Write(profileBytes)
+		passFile = filepath.Join(repo.CommonDir, "code-intel", "passes", fmt.Sprintf("%x", h.Sum(nil)))
 	}
 	if passFile != "" {
 		if when, err := os.ReadFile(passFile); err == nil {
