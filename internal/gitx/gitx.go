@@ -172,11 +172,27 @@ func (r *Repo) Snapshot() (*Snapshot, error) {
 		return nil, err
 	}
 	s := &Snapshot{repo: r, dir: dir, index: filepath.Join(dir, "index")}
-	data, err := os.ReadFile(r.abs(real))
+	// git trusts an entry's cached stat data only when the entry is older
+	// than the index file; an entry as new as the index is "racily clean" and
+	// its content is compared. A copy with a fresh mtime would make every
+	// such entry look safely old, hiding a same-size edit made in the same
+	// second as the last index write. So the copy keeps the real index's
+	// mtime. The stat comes before the read: if the index is rewritten in
+	// between, the copy looks older than its content, which only makes git
+	// compare more files.
+	info, err := os.Stat(r.abs(real))
+	var data []byte
+	if err == nil {
+		data, err = os.ReadFile(r.abs(real))
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return s, nil // a repository with nothing staged yet has no index file
+	}
 	if err == nil {
 		err = os.WriteFile(s.index, data, 0o600)
-	} else if errors.Is(err, os.ErrNotExist) {
-		err = nil // a repository with nothing staged yet has no index file
+	}
+	if err == nil {
+		err = os.Chtimes(s.index, info.ModTime(), info.ModTime())
 	}
 	if err != nil {
 		s.Close()

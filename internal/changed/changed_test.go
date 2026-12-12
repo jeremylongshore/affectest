@@ -696,3 +696,46 @@ func TestScrubEnvCoversGitsOwnList(t *testing.T) {
 		t.Errorf("git listed only %d repository-local variables: %v", len(listed), listed)
 	}
 }
+
+// makeRacilyClean puts name into git's racily clean state deterministically:
+// the index entry records mtime X, the index file itself has mtime X, and the
+// file is then rewritten with different bytes of the same size and given
+// mtime X again. Only a content check can see the edit; git does one because
+// the entry is not older than the index. ctime is excluded (core.trustctime)
+// so the test does not depend on the wall clock.
+func makeRacilyClean(t *testing.T, dir, name, sameSize string) {
+	t.Helper()
+	testhelper.Git(t, dir, "config", "core.trustctime", "false")
+	file := filepath.Join(dir, filepath.FromSlash(name))
+	old, err := os.ReadFile(file)
+	if err != nil || len(old) != len(sameSize) || string(old) == sameSize {
+		t.Fatalf("bad fixture: %q -> %q (%v)", old, sameSize, err)
+	}
+	x := time.Unix(time.Now().Add(-time.Hour).Unix(), 0)
+	if err := os.Chtimes(file, x, x); err != nil {
+		t.Fatal(err)
+	}
+	testhelper.Git(t, dir, "update-index", "--refresh")
+	if err := os.Chtimes(filepath.Join(dir, ".git", "index"), x, x); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(sameSize), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(file, x, x); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRacilyCleanEditIsSeen(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"--print"}, {}} {
+		f := newFixture(t, nil)
+		makeRacilyClean(t, f.dir, "apps/solo/src/a.ts", "export []\n")
+		code, out := f.run(args...)
+		if code != 0 {
+			t.Fatalf("changed %v: exit %d\n%s", args, code, out)
+		}
+		f.expect(out, "narrowed", "workspace packages: apps/solo")
+	}
+}
