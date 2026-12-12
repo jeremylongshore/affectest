@@ -125,8 +125,21 @@ Wiring, each step skipped when it is already done:
 - `CLAUDE.md` and `AGENTS.md`, if they exist, gain an "Essential commands" block after the first
   heading.
 
-The hook block is POSIX sh. It runs the check when a branch other than `main` or `master` is pushed,
-and not for tags or deletions. If `code-intel` is not installed, the hook stops the push and says so.
+The hook block is POSIX sh. For each ref that git is about to push:
+
+- a deletion, a tag, or any ref outside `refs/heads/` is not checked;
+- a push to the remote's `main` or `master` is not checked (those two names are fixed; the remote's
+  actual default branch is not looked up);
+- if the pushed commit is the checked-out commit (`HEAD`), `code-intel changed` runs, once for the
+  whole push;
+- any other pushed commit stops the push with a line telling you to check that branch out and push
+  again. `git push origin feature` while `main` is checked out is stopped, not tested against `main`.
+  Nothing is tested in place.
+
+What the check tests is your work tree, not the pushed commit: uncommitted and untracked changes
+take part in the test run even though they are not pushed, so a pass can depend on work you have
+not committed. If `code-intel` is not installed, the hook stops the push and says so. The block reads
+all the push lines and hands them back unchanged, so the rest of the hook can still read them.
 
 Read the starter profile before relying on it. It is a starting point.
 

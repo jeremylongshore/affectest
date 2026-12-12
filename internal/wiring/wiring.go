@@ -15,31 +15,61 @@ const (
 )
 
 // HookBlock is POSIX sh. git gives a pre-push hook one line per pushed ref on
-// stdin: <local ref> <local sha> <remote ref> <remote sha>. The check runs
-// only when a branch other than main or master is pushed and not deleted.
+// stdin: <local ref> <local sha> <remote ref> <remote sha>. The check tests
+// the checked-out work tree, so it can vouch only for a pushed commit that is
+// HEAD. For each pushed branch:
+//
+//   - a deletion, a tag or any ref outside refs/heads/ is skipped;
+//   - a push to the remote's main or master (the default branch) is skipped;
+//   - a commit that is HEAD runs the check once;
+//   - any other commit blocks the push: it was never tested here.
+//
+// The block reads all of stdin, then hands it back unchanged (exec with a
+// here-document) so whatever follows in the hook can read the same lines.
 const HookBlock = HookBegin + `
 # Runs the tests this push touches, and the full suite when unsure.
-# Skipped for main, master, tags and deletions. Written by "code-intel init".
+# Written by "code-intel init". It tests the checked-out work tree, so a
+# pushed branch whose commit is not HEAD stops the push. Pushes to main or
+# master, tags and deletions are not checked.
+code_intel_stdin=$(cat)
+code_intel_head=$(git rev-parse --verify --quiet HEAD) || code_intel_head=
 code_intel_check=0
-while read -r code_intel_local_ref code_intel_local_sha code_intel_remote_ref _; do
+code_intel_block=0
+while read -r code_intel_local_ref code_intel_local_sha code_intel_remote_ref code_intel_remote_sha; do
 	case "$code_intel_local_sha" in
 	*[!0]*) ;;
 	*) continue ;;
 	esac
-	case "$code_intel_local_ref" in
-	refs/heads/main | refs/heads/master) continue ;;
-	esac
 	case "$code_intel_remote_ref" in
-	refs/heads/main | refs/heads/master) ;;
-	refs/heads/*) code_intel_check=1 ;;
+	refs/heads/main | refs/heads/master) continue ;;
+	refs/heads/*) ;;
+	*) continue ;;
 	esac
-done
+	if [ "$code_intel_local_sha" = "$code_intel_head" ]; then
+		code_intel_check=1
+	else
+		echo "pre-push: ${code_intel_local_ref#refs/heads/} is not the checked-out commit, and code-intel tests only the checked-out work tree. Check it out and push again." >&2
+		code_intel_block=1
+	fi
+done <<code_intel_eof
+$code_intel_stdin
+code_intel_eof
+if [ "$code_intel_block" = 1 ]; then
+	exit 1
+fi
 if [ "$code_intel_check" = 1 ]; then
 	if ! command -v code-intel >/dev/null 2>&1; then
 		echo "pre-push: code-intel is not installed, so the changed tests cannot run" >&2
 		exit 1
 	fi
-	code-intel changed || exit $?
+	code-intel changed </dev/null || exit $?
+fi
+if [ -n "$code_intel_stdin" ]; then
+	exec <<code_intel_eof
+$code_intel_stdin
+code_intel_eof
+else
+	exec </dev/null
 fi
 ` + HookEnd + "\n"
 

@@ -29,10 +29,10 @@ func TestUpsertIsIdempotent(t *testing.T) {
 
 func TestHookBlockShape(t *testing.T) {
 	for _, want := range []string{
-		"while read -r code_intel_local_ref code_intel_local_sha code_intel_remote_ref _; do",
-		"refs/heads/main | refs/heads/master)",
+		"code_intel_stdin=$(cat)",
+		"refs/heads/main | refs/heads/master) continue ;;",
 		"*[!0]*) ;;",
-		"code-intel changed || exit $?",
+		"code-intel changed </dev/null || exit $?",
 	} {
 		if !strings.Contains(HookBlock, want) {
 			t.Errorf("hook block is missing %q", want)
