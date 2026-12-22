@@ -10,15 +10,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
 )
 
-// TestMain lets the test binary stand in for the code-intel binary:
-// with CODE_INTEL_AS_MAIN=1 it runs main with its arguments. A stand-in
+// TestMain lets the test binary stand in for the affectest binary:
+// with AFFECTEST_AS_MAIN=1 it runs main with its arguments. A stand-in
 // command it starts (the helper) inherits that variable, so the helper check
 // comes first.
 func TestMain(m *testing.M) {
-	if os.Getenv("CODE_INTEL_AS_MAIN") == "1" && (len(os.Args) < 2 || os.Args[1] != "helper") {
+	if os.Getenv("AFFECTEST_AS_MAIN") == "1" && (len(os.Args) < 2 || os.Args[1] != "helper") {
 		main()
 	}
 	testhelper.Main(m)
@@ -32,18 +32,18 @@ func TestCommands(t *testing.T) {
 	}{
 		{[]string{"version"}, 0, "dev\n"},
 		{[]string{"--version"}, 0, "dev\n"},
-		{[]string{"help"}, 0, "usage: code-intel <command>"},
-		{[]string{"changed", "--help"}, 0, "usage: code-intel changed"},
-		{[]string{"init", "--help"}, 0, "usage: code-intel init"},
-		{[]string{"doctor", "--help"}, 0, "usage: code-intel doctor"},
-		{nil, 2, "usage: code-intel <command>"},
+		{[]string{"help"}, 0, "usage: affectest <command>"},
+		{[]string{"changed", "--help"}, 0, "usage: affectest changed"},
+		{[]string{"init", "--help"}, 0, "usage: affectest init"},
+		{[]string{"doctor", "--help"}, 0, "usage: affectest doctor"},
+		{nil, 2, "usage: affectest <command>"},
 		{[]string{"bogus"}, 2, `unknown command "bogus"`},
 		{[]string{"changed", "--bogus"}, 2, "unknown argument: --bogus"},
 	}
 	for _, c := range cases {
 		var out bytes.Buffer
 		if code := run(c.args, &out, &out); code != c.code || !strings.Contains(out.String(), c.want) {
-			t.Errorf("code-intel %v: exit %d, want %d and %q\n%s", c.args, code, c.code, c.want, out.String())
+			t.Errorf("affectest %v: exit %d, want %d and %q\n%s", c.args, code, c.code, c.want, out.String())
 		}
 	}
 }
@@ -60,7 +60,7 @@ func TestInterruptCleansUpAndStopsTheChild(t *testing.T) {
 	marks := testhelper.TempDir(t)
 	started, got := filepath.Join(marks, "started"), filepath.Join(marks, "got")
 	dir := testhelper.Repo(t, map[string]string{
-		".code-intel.json": testhelper.JSON(t, map[string]any{
+		".affectest.json": testhelper.JSON(t, map[string]any{
 			"version": 1,
 			"full":    map[string]any{"run": [][]string{testhelper.Cmd("append", started, "yes", "waitsig", got, "20")}},
 			"rules":   []any{},
@@ -71,7 +71,7 @@ func TestInterruptCleansUpAndStopsTheChild(t *testing.T) {
 
 	cmd := exec.Command(self, "changed", "--base", "HEAD")
 	cmd.Dir = dir
-	cmd.Env = testhelper.Env(t, "CODE_INTEL_AS_MAIN=1", "TMPDIR="+tmp)
+	cmd.Env = testhelper.Env(t, "AFFECTEST_AS_MAIN=1", "TMPDIR="+tmp)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -92,7 +92,7 @@ func TestInterruptCleansUpAndStopsTheChild(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		_ = cmd.Process.Kill()
 		<-done
-		t.Fatalf("code-intel did not exit after SIGINT\n%s", out.String())
+		t.Fatalf("affectest did not exit after SIGINT\n%s", out.String())
 	}
 	if code := cmd.ProcessState.ExitCode(); code != 130 {
 		t.Errorf("exit code %d, want 130 (interrupted)\n%s", code, out.String())
@@ -115,7 +115,7 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 
 func leftovers(t *testing.T, tmp string) int {
 	t.Helper()
-	matches, err := filepath.Glob(filepath.Join(tmp, "code-intel-index-*"))
+	matches, err := filepath.Glob(filepath.Join(tmp, "affectest-index-*"))
 	if err != nil {
 		t.Fatal(err)
 	}

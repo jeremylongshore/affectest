@@ -185,7 +185,7 @@ func (r *Repo) Snapshot() (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "code-intel-index-")
+	dir, err := os.MkdirTemp("", "affectest-index-")
 	if err != nil {
 		return nil, err
 	}

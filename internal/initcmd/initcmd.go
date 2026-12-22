@@ -1,4 +1,4 @@
-// Package initcmd is `code-intel init`: detect the stack, write a starter
+// Package initcmd is `affectest init`: detect the stack, write a starter
 // profile and wire the check into the repository.
 package initcmd
 
@@ -13,20 +13,20 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/jeremylongshore/code-intel/internal/gitx"
-	"github.com/jeremylongshore/code-intel/internal/profile"
-	"github.com/jeremylongshore/code-intel/internal/wiring"
+	"github.com/jeremylongshore/affectest/internal/gitx"
+	"github.com/jeremylongshore/affectest/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/wiring"
 )
 
 // Usage is printed by --help and after a bad argument.
-const Usage = `usage: code-intel init [--dry-run] [--force]
+const Usage = `usage: affectest init [--dry-run] [--force]
 
-Detects the stack at the repository root, writes a starter .code-intel.json
-and wires "code-intel changed" into package.json, the pre-push hook and
+Detects the stack at the repository root, writes a starter .affectest.json
+and wires "affectest changed" into package.json, the pre-push hook and
 CLAUDE.md / AGENTS.md. Every file written is printed. Nothing is committed.
 
   --dry-run  print what would be written; write nothing
-  --force    overwrite an existing .code-intel.json
+  --force    overwrite an existing .affectest.json
 `
 
 // Options is everything the command takes from its surroundings.
@@ -60,7 +60,7 @@ func Run(o Options) int {
 			fmt.Fprint(o.Stdout, Usage)
 			return 0
 		default:
-			fmt.Fprintf(o.Stderr, "code-intel init: unknown argument: %s\n%s", a, Usage)
+			fmt.Fprintf(o.Stderr, "affectest init: unknown argument: %s\n%s", a, Usage)
 			return 2
 		}
 	}
@@ -82,12 +82,12 @@ func Run(o Options) int {
 			s.say("note: %s", n)
 		}
 		if err != nil {
-			fmt.Fprintf(o.Stderr, "code-intel init: %v\n", err)
+			fmt.Fprintf(o.Stderr, "affectest init: %v\n", err)
 			return 1
 		}
 		data := prof.Marshal()
 		if _, problems := profile.Parse(data); len(problems) > 0 {
-			fmt.Fprintf(o.Stderr, "code-intel init: the generated profile is not valid (%s); this is a bug\n", problems[0])
+			fmt.Fprintf(o.Stderr, "affectest init: the generated profile is not valid (%s); this is a bug\n", problems[0])
 			return 1
 		}
 		s.write(profile.DefaultName, data, 0o644)
@@ -150,7 +150,7 @@ func (s *state) update(name string, old, updated []byte, mode os.FileMode, what 
 	s.write(name, updated, mode)
 }
 
-const scriptName, scriptCommand = "check:changed", "code-intel changed"
+const scriptName, scriptCommand = "check:changed", "affectest changed"
 
 // packageScript adds the check:changed script to package.json by inserting
 // text, so key order, indentation and everything else stay as they were.
@@ -268,7 +268,7 @@ func (s *state) prePush(repo *gitx.Repo) {
 		s.placeHook(".husky/pre-push", old, string(old))
 	case exists(s.root, "lefthook.yml"):
 		s.say("note: lefthook.yml is not edited. Add this to it yourself:")
-		s.say("%s", "  pre-push:\n    commands:\n      code-intel:\n        run: code-intel changed")
+		s.say("%s", "  pre-push:\n    commands:\n      affectest:\n        run: affectest changed")
 	default:
 		hooks, err := repo.HooksDir()
 		ours := filepath.Join(repo.Root, ".githooks")
@@ -304,7 +304,7 @@ func (s *state) placeHook(name string, old []byte, content string) bool {
 		s.say("%s", strings.TrimRight(wiring.HookBlock, "\n"))
 		return false
 	}
-	s.update(name, old, []byte(updated), 0o755, "the code-intel block")
+	s.update(name, old, []byte(updated), 0o755, "the affectest block")
 	return true
 }
 

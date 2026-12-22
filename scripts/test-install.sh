@@ -17,11 +17,11 @@ case "$(uname -s)" in Linux) os=linux ;; Darwin) os=darwin ;; *) echo "skipped: 
 case "$(uname -m)" in x86_64 | amd64) arch=amd64 ;; arm64 | aarch64) arch=arm64 ;; *) echo "skipped: unknown machine"; exit 0 ;; esac
 
 tag=v9.9.9-test.1
-archive="code-intel_${tag#v}_${os}_${arch}.tar.gz"
+archive="affectest_${tag#v}_${os}_${arch}.tar.gz"
 release="$work/release"
 mkdir -p "$release" "$work/build"
-(cd "$root" && CGO_ENABLED=0 go build -ldflags "-X main.version=$tag" -o "$work/build/code-intel" ./cmd/code-intel)
-tar -czf "$release/$archive" -C "$work/build" code-intel
+(cd "$root" && CGO_ENABLED=0 go build -ldflags "-X main.version=$tag" -o "$work/build/affectest" ./cmd/affectest)
+tar -czf "$release/$archive" -C "$work/build" affectest
 if command -v sha256sum >/dev/null 2>&1; then
   sum="$(sha256sum "$release/$archive" | awk '{ print $1 }')"
 else
@@ -38,11 +38,11 @@ for tool in sh curl tar gzip awk sed uname mktemp cp mv rm chmod mkdir sha256sum
 done
 
 install_to() { # <dir> [tag]
-  env -i PATH="$tools" HOME="$work/home" CODE_INTEL_INSTALL_DIR="$1" \
-    CODE_INTEL_RELEASE_BASE="file://$release" sh "$root/install.sh" "${2:-$tag}"
+  env -i PATH="$tools" HOME="$work/home" AFFECTEST_INSTALL_DIR="$1" \
+    AFFECTEST_RELEASE_BASE="file://$release" sh "$root/install.sh" "${2:-$tag}"
 }
 
-if install_to "$work/bin" >"$work/out1" 2>&1 && [ "$("$work/bin/code-intel" version)" = "$tag" ]; then
+if install_to "$work/bin" >"$work/out1" 2>&1 && [ "$("$work/bin/affectest" version)" = "$tag" ]; then
   pass 'installs the binary when the checksum matches'
 else
   fail 'installs the binary when the checksum matches'; cat "$work/out1"
@@ -56,20 +56,20 @@ fi
 printf '%064d  %s\n' 0 "$archive" >"$release/checksums.txt"
 if install_to "$work/bin2" >"$work/out2" 2>&1; then
   fail 'refuses a download whose checksum does not match'
-elif [ -e "$work/bin2/code-intel" ]; then
+elif [ -e "$work/bin2/affectest" ]; then
   fail 'installs nothing after a checksum mismatch'
 else
   pass 'refuses a download whose checksum does not match and installs nothing'
 fi
 
 printf '%s  %s\n' "$sum" "some-other-file.tar.gz" >"$release/checksums.txt"
-if install_to "$work/bin3" >"$work/out3" 2>&1 || [ -e "$work/bin3/code-intel" ]; then
+if install_to "$work/bin3" >"$work/out3" 2>&1 || [ -e "$work/bin3/affectest" ]; then
   fail 'refuses an archive that checksums.txt does not list'
 else
   pass 'refuses an archive that checksums.txt does not list'
 fi
 
-if install_to "$work/bin4" not-a-tag >"$work/out4" 2>&1 || [ -e "$work/bin4/code-intel" ]; then
+if install_to "$work/bin4" not-a-tag >"$work/out4" 2>&1 || [ -e "$work/bin4/affectest" ]; then
   fail 'refuses a tag that is not a version'
 else
   pass 'refuses a tag that is not a version'
@@ -94,14 +94,14 @@ FAKE
 fake_cosign 0
 if install_to "$work/bin5" >"$work/out5" 2>&1 && grep -q 'signature verified' "$work/out5" &&
   grep -q -- "--new-bundle-format" "$work/cosign-args" &&
-  grep -q -- "--certificate-identity https://github.com/jeremylongshore/code-intel/.github/workflows/release.yml@refs/tags/$tag" "$work/cosign-args"; then
+  grep -q -- "--certificate-identity https://github.com/jeremylongshore/affectest/.github/workflows/release.yml@refs/tags/$tag" "$work/cosign-args"; then
   pass 'verifies the signature with the new bundle format and this repository release identity'
 else
   fail 'verifies the signature with the new bundle format and this repository release identity'; cat "$work/out5" "$work/cosign-args"
 fi
 
 fake_cosign 1
-if install_to "$work/bin6" >"$work/out6" 2>&1 || [ -e "$work/bin6/code-intel" ]; then
+if install_to "$work/bin6" >"$work/out6" 2>&1 || [ -e "$work/bin6/affectest" ]; then
   fail 'refuses when the signature does not verify'
 elif grep -q 'with cosign v2.9.9-fake (cosign 2.4 or later is needed); nothing installed' "$work/out6"; then
   pass 'refuses when the signature does not verify, naming the cosign version'

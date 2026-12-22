@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeremylongshore/code-intel/internal/profile"
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
 )
 
 type fakeExec struct {

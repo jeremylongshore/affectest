@@ -2,7 +2,7 @@
   "version": 1,
   "base": "origin/main",
   "ignore": ["*.md", "LICENSE"],
-  "full_triggers": ["go.mod", "go.sum", ".github/**", ".code-intel.json"],
+  "full_triggers": ["go.mod", "go.sum", ".github/**", ".affectest.json"],
   "full": {
     "run": [
       ["go", "vet", "./..."],

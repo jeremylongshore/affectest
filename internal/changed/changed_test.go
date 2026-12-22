@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeremylongshore/code-intel/internal/gitx"
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/gitx"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
 )
 
 func TestMain(m *testing.M) { testhelper.Main(m) }
@@ -31,7 +31,7 @@ func profileFor(log string) map[string]any {
 	return map[string]any{
 		"version":       1,
 		"ignore":        []string{"*.md", "docs/**"},
-		"full_triggers": []string{"pnpm-lock.yaml", ".code-intel.json"},
+		"full_triggers": []string{"pnpm-lock.yaml", ".affectest.json"},
 		"full": map[string]any{
 			"build": [][]string{h("append", log, "full-build")},
 			"run":   [][]string{h("append", log, "full-test")},
@@ -66,7 +66,7 @@ func newFixture(t *testing.T, edit func(profile map[string]any)) *fixture {
 		edit(prof)
 	}
 	dir := testhelper.Repo(t, map[string]string{
-		".code-intel.json":             testhelper.JSON(t, prof),
+		".affectest.json":              testhelper.JSON(t, prof),
 		"pnpm-lock.yaml":               "lock\n",
 		"README.md":                    "readme\n",
 		"docs/guide.txt":               "guide\n",
@@ -155,7 +155,7 @@ func TestSelection(t *testing.T) {
 			f.write("apps/solo/src/a.ts", "committed\n")
 			testhelper.Git(f.t, f.dir, "tag", "start")
 			testhelper.Git(f.t, f.dir, "commit", "-q", "-am", "change")
-			f.env = append(f.env, "CODE_INTEL_BASE=start")
+			f.env = append(f.env, "AFFECTEST_BASE=start")
 		}, "narrowed", "workspace packages: apps/solo"},
 		{"a trigger file means the full suite even beside a leaf change", func(f *fixture) {
 			f.write("apps/api/src/server.ts", "changed\n")
@@ -188,7 +188,7 @@ func TestSelection(t *testing.T) {
 			c.change(f)
 			env := f.env
 			args := []string{"--print"}
-			if !strings.Contains(strings.Join(env, "\n"), "CODE_INTEL_BASE=") {
+			if !strings.Contains(strings.Join(env, "\n"), "AFFECTEST_BASE=") {
 				args = append(args, "--base", "HEAD")
 			}
 			code, out := f.runIn(f.dir, env, args...)
@@ -215,11 +215,11 @@ func TestFailingRequiresMeansFull(t *testing.T) {
 	}
 
 	missing := newFixture(t, func(p map[string]any) {
-		p["rules"].([]any)[2].(map[string]any)["requires"] = [][]string{{"code-intel-no-such-command"}}
+		p["rules"].([]any)[2].(map[string]any)["requires"] = [][]string{{"affectest-no-such-command"}}
 	})
 	missing.write("plugin/tool.py", "changed\n")
 	_, out = missing.run("--print")
-	missing.expect(out, "full", "rule plugin: code-intel-no-such-command failed")
+	missing.expect(out, "full", "rule plugin: affectest-no-such-command failed")
 }
 
 func TestGitFailuresMeanFull(t *testing.T) {
@@ -261,7 +261,7 @@ func TestBasePrecedence(t *testing.T) {
 	f := newFixture(t, func(p map[string]any) { p["base"] = "profile-ref" })
 	_, out := f.runIn(f.dir, f.env, "--print")
 	f.expect(out, "full", "cannot find a merge base with profile-ref")
-	env := append(f.env, "CODE_INTEL_BASE=env-ref")
+	env := append(f.env, "AFFECTEST_BASE=env-ref")
 	_, out = f.runIn(f.dir, env, "--print")
 	f.expect(out, "full", "cannot find a merge base with env-ref")
 	_, out = f.runIn(f.dir, env, "--print", "--base=flag-ref")
@@ -321,7 +321,7 @@ func TestWorksFromASubdirectory(t *testing.T) {
 	f.expect(out, "full", "apps/api/src/server.ts is not covered by any rule")
 
 	for _, dir := range []string{sub, t.TempDir()} {
-		if code, out := f.runIn(dir, f.env, "--help"); code != 0 || !strings.HasPrefix(out, "usage: code-intel changed") {
+		if code, out := f.runIn(dir, f.env, "--help"); code != 0 || !strings.HasPrefix(out, "usage: affectest changed") {
 			t.Errorf("--help in %s: exit %d\n%s", dir, code, out)
 		}
 	}
@@ -342,7 +342,7 @@ func TestUsageAndProfileErrors(t *testing.T) {
 	if code, out := f.runIn(f.dir, f.env, "--print", "--profile", "missing.json"); code != 2 || !strings.Contains(out, "no profile at") {
 		t.Errorf("missing profile: exit %d\n%s", code, out)
 	}
-	f.write(".code-intel.json", `{"version":1,"full_trigers":["x"],"full":{"run":[["t"]]},"rules":[]}`)
+	f.write(".affectest.json", `{"version":1,"full_trigers":["x"],"full":{"run":[["t"]]},"rules":[]}`)
 	code, out := f.run()
 	if code != 2 || !strings.Contains(out, "$.full_trigers: unknown field") || len(f.logged()) != 0 {
 		t.Errorf("an invalid profile must stop the run: exit %d, ran %v\n%s", code, f.logged(), out)
@@ -350,7 +350,7 @@ func TestUsageAndProfileErrors(t *testing.T) {
 	other := filepath.Join(testhelper.TempDir(t), "other.json")
 	testhelper.Write(t, filepath.Dir(other), map[string]string{"other.json": `{"version":1,"full":{"run":[["x"]]},"rules":[]}`})
 	_, out = f.run("--print", "--profile", other)
-	f.expect(out, "full", ".code-intel.json is not covered by any rule")
+	f.expect(out, "full", ".affectest.json is not covered by any rule")
 }
 
 func goFixture(t *testing.T) (*fixture, string) {
@@ -358,7 +358,7 @@ func goFixture(t *testing.T) (*fixture, string) {
 	log := filepath.Join(testhelper.TempDir(t), "log")
 	h := testhelper.Cmd
 	dir := testhelper.Repo(t, map[string]string{
-		".code-intel.json": testhelper.JSON(t, map[string]any{
+		".affectest.json": testhelper.JSON(t, map[string]any{
 			"version": 1,
 			"full":    map[string]any{"run": [][]string{h("append", log, "full-test")}},
 			"rules": []any{map[string]any{
@@ -426,7 +426,7 @@ func TestGoPackagesWithAStubbedGoList(t *testing.T) {
 	if field(out, "verdict:")[0] != "full" || !strings.HasPrefix(field(out, "reason:")[0], "rule go: go list failed") {
 		t.Errorf("a failing go list must mean the full suite\n%s", out)
 	}
-	_, out = f.runGo([]string{"code-intel-no-such-go"}, "--print")
+	_, out = f.runGo([]string{"affectest-no-such-go"}, "--print")
 	if field(out, "verdict:")[0] != "full" || !strings.HasPrefix(field(out, "reason:")[0], "rule go: go list failed") {
 		t.Errorf("a missing go must mean the full suite\n%s", out)
 	}
@@ -448,7 +448,7 @@ func TestPrintRunsNothingAndWritesNothing(t *testing.T) {
 	if len(f.logged()) != 0 {
 		t.Errorf("--print ran commands: %v", f.logged())
 	}
-	for _, name := range []string{"check-changed.log", "code-intel"} {
+	for _, name := range []string{"check-changed.log", "affectest"} {
 		if _, err := os.Stat(filepath.Join(f.dir, ".git", name)); !os.IsNotExist(err) {
 			t.Errorf("--print wrote .git/%s", name)
 		}
@@ -493,11 +493,11 @@ func TestRunOrderAndFirstFailure(t *testing.T) {
 	}
 
 	absent := newFixture(t, func(p map[string]any) {
-		p["full"].(map[string]any)["build"] = [][]string{{"code-intel-no-such-command", "x y"}}
+		p["full"].(map[string]any)["build"] = [][]string{{"affectest-no-such-command", "x y"}}
 	})
 	absent.write("notes.txt", "changed\n")
 	code, out = absent.run()
-	if code != 127 || !strings.Contains(out, "FAILED (exit 127): code-intel-no-such-command 'x y'") || len(absent.logged()) != 0 {
+	if code != 127 || !strings.Contains(out, "FAILED (exit 127): affectest-no-such-command 'x y'") || len(absent.logged()) != 0 {
 		t.Errorf("a command that cannot start: exit %d, ran %v\n%s", code, absent.logged(), out)
 	}
 }
@@ -539,7 +539,7 @@ func TestPassRecord(t *testing.T) {
 		t.Fatalf("another tool version must not reuse the record: exit %d\n%s", code, buf.String())
 	}
 	outside := filepath.Join(testhelper.TempDir(t), "profile.json")
-	data, _ := os.ReadFile(filepath.Join(f.dir, ".code-intel.json"))
+	data, _ := os.ReadFile(filepath.Join(f.dir, ".affectest.json"))
 	for i, content := range [][]byte{data, append(data, '\n')} {
 		if err := os.WriteFile(outside, content, 0o644); err != nil {
 			t.Fatal(err)
@@ -554,11 +554,11 @@ func TestPassRecord(t *testing.T) {
 		t.Errorf("ran %v\nwant five runs of %v", f.logged(), once)
 	}
 
-	passes, err := os.ReadDir(filepath.Join(f.dir, ".git", "code-intel", "passes"))
+	passes, err := os.ReadDir(filepath.Join(f.dir, ".git", "affectest", "passes"))
 	if err != nil || len(passes) != 5 {
 		t.Fatalf("want 5 pass records, got %d (%v)", len(passes), err)
 	}
-	stamp, _ := os.ReadFile(filepath.Join(f.dir, ".git", "code-intel", "passes", passes[0].Name()))
+	stamp, _ := os.ReadFile(filepath.Join(f.dir, ".git", "affectest", "passes", passes[0].Name()))
 	if _, err := time.Parse(time.RFC3339, strings.TrimSpace(string(stamp))); err != nil || len(passes[0].Name()) != 64 {
 		t.Errorf("a pass record is a SHA-256 name holding an RFC 3339 time, got %s: %q", passes[0].Name(), stamp)
 	}
@@ -828,7 +828,7 @@ func TestSubmoduleStateIsNeverCached(t *testing.T) {
 	if got := f.logged(); !reflect.DeepEqual(got, []string{"sub-test", "sub-test"}) {
 		t.Errorf("ran %v", got)
 	}
-	if _, err := os.Stat(filepath.Join(f.dir, ".git", "code-intel", "passes")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(f.dir, ".git", "affectest", "passes")); !os.IsNotExist(err) {
 		t.Errorf("a pass record was written for a repository with submodules (%v)", err)
 	}
 }
@@ -844,9 +844,9 @@ func TestPassKeyDescribesTheSelectedTree(t *testing.T) {
 		p["rules"].([]any)[2].(map[string]any)["requires"] = [][]string{testhelper.Cmd("put", "TARGET", "export const late = 1")}
 	})
 	target = filepath.Join(f.dir, "apps", "solo", "src", "a.ts")
-	data, _ := os.ReadFile(filepath.Join(f.dir, ".code-intel.json"))
+	data, _ := os.ReadFile(filepath.Join(f.dir, ".affectest.json"))
 	quoted, _ := json.Marshal(target)
-	f.write(".code-intel.json", strings.Replace(string(data), `"TARGET"`, string(quoted), 1))
+	f.write(".affectest.json", strings.Replace(string(data), `"TARGET"`, string(quoted), 1))
 	testhelper.Git(t, f.dir, "commit", "-q", "-am", "point the probe at the target")
 
 	f.write("plugin/tool.py", "changed\n")
@@ -897,7 +897,7 @@ func TestDevBuildNeverCaches(t *testing.T) {
 	if got := len(f.logged()); got != 6 {
 		t.Errorf("ran %d commands, want two runs of 3: %v", got, f.logged())
 	}
-	if _, err := os.Stat(filepath.Join(f.dir, ".git", "code-intel", "passes")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(f.dir, ".git", "affectest", "passes")); !os.IsNotExist(err) {
 		t.Errorf("a dev build wrote a pass record (%v)", err)
 	}
 }

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeremylongshore/code-intel/internal/runner"
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/runner"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
 )
 
 func TestMain(m *testing.M) { testhelper.Main(m) }
@@ -51,7 +51,7 @@ func TestRun(t *testing.T) {
 	if code, _ := r.Run(testhelper.Cmd("exit", "42")); code != 42 {
 		t.Errorf("exit %d, want 42", code)
 	}
-	if code, err := r.Run([]string{"code-intel-no-such-command"}); code != 127 || err == nil {
+	if code, err := r.Run([]string{"affectest-no-such-command"}); code != 127 || err == nil {
 		t.Errorf("a command that cannot start: exit %d, %v", code, err)
 	}
 
@@ -73,7 +73,7 @@ func TestRun(t *testing.T) {
 	if err := r.Probe(testhelper.Cmd("exit", "1")); err == nil {
 		t.Error("a failing probe must return an error")
 	}
-	if err := r.Probe([]string{"code-intel-no-such-command"}); err == nil {
+	if err := r.Probe([]string{"affectest-no-such-command"}); err == nil {
 		t.Error("a missing probe command must return an error")
 	}
 	out, err := r.Output(testhelper.Cmd("cat", "data.txt"))
@@ -83,7 +83,7 @@ func TestRun(t *testing.T) {
 	if _, err := r.Output(testhelper.Cmd("cat", "missing.txt")); err == nil || !strings.Contains(err.Error(), "missing.txt") {
 		t.Errorf("a failing selector must return its first stderr line, got %v", err)
 	}
-	if want := []string{"probe 0", "probe 1", "probe code-intel-no-such-command", "select data.txt", "select missing.txt"}; !reflect.DeepEqual(notices, want) {
+	if want := []string{"probe 0", "probe 1", "probe affectest-no-such-command", "select data.txt", "select missing.txt"}; !reflect.DeepEqual(notices, want) {
 		t.Errorf("notices %v, want %v", notices, want)
 	}
 }

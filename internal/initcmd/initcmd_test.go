@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeremylongshore/code-intel/internal/profile"
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
-	"github.com/jeremylongshore/code-intel/internal/wiring"
+	"github.com/jeremylongshore/affectest/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/wiring"
 )
 
 func TestMain(m *testing.M) { testhelper.Main(m) }
@@ -268,19 +268,19 @@ func TestPackageScript(t *testing.T) {
 	cases := []struct{ name, in, want string }{
 		{"existing scripts",
 			"{\n  \"name\": \"x\",\n  \"scripts\": {\n    \"test\": \"vitest run\",\n    \"build\": \"tsc\"\n  },\n  \"devDependencies\": {\n    \"vitest\": \"^3\"\n  }\n}\n",
-			"{\n  \"name\": \"x\",\n  \"scripts\": {\n    \"check:changed\": \"code-intel changed\",\n    \"test\": \"vitest run\",\n    \"build\": \"tsc\"\n  },\n  \"devDependencies\": {\n    \"vitest\": \"^3\"\n  }\n}\n"},
+			"{\n  \"name\": \"x\",\n  \"scripts\": {\n    \"check:changed\": \"affectest changed\",\n    \"test\": \"vitest run\",\n    \"build\": \"tsc\"\n  },\n  \"devDependencies\": {\n    \"vitest\": \"^3\"\n  }\n}\n"},
 		{"empty scripts",
 			"{\n  \"scripts\": {},\n  \"devDependencies\": {\"vitest\": \"^3\"}\n}\n",
-			"{\n  \"scripts\": {\n    \"check:changed\": \"code-intel changed\"\n  },\n  \"devDependencies\": {\"vitest\": \"^3\"}\n}\n"},
+			"{\n  \"scripts\": {\n    \"check:changed\": \"affectest changed\"\n  },\n  \"devDependencies\": {\"vitest\": \"^3\"}\n}\n"},
 		{"no scripts",
 			"{\n  \"name\": \"x\",\n  \"devDependencies\": {\"vitest\": \"^3\"}\n}\n",
-			"{\n  \"scripts\": {\n    \"check:changed\": \"code-intel changed\"\n  },\n  \"name\": \"x\",\n  \"devDependencies\": {\"vitest\": \"^3\"}\n}\n"},
+			"{\n  \"scripts\": {\n    \"check:changed\": \"affectest changed\"\n  },\n  \"name\": \"x\",\n  \"devDependencies\": {\"vitest\": \"^3\"}\n}\n"},
 		{"one line",
 			`{"scripts":{"test":"vitest run"},"devDependencies":{"vitest":"^3"}}`,
-			`{"scripts":{"check:changed": "code-intel changed", "test":"vitest run"},"devDependencies":{"vitest":"^3"}}`},
+			`{"scripts":{"check:changed": "affectest changed", "test":"vitest run"},"devDependencies":{"vitest":"^3"}}`},
 		{"four-space indent is kept",
 			"{\n    \"scripts\": {\n        \"test\": \"vitest run\"\n    },\n    \"devDependencies\": {\"vitest\": \"^3\"}\n}\n",
-			"{\n    \"scripts\": {\n        \"check:changed\": \"code-intel changed\",\n        \"test\": \"vitest run\"\n    },\n    \"devDependencies\": {\"vitest\": \"^3\"}\n}\n"},
+			"{\n    \"scripts\": {\n        \"check:changed\": \"affectest changed\",\n        \"test\": \"vitest run\"\n    },\n    \"devDependencies\": {\"vitest\": \"^3\"}\n}\n"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -388,7 +388,7 @@ func TestHookWiring(t *testing.T) {
 		dir := goRepo(t, map[string]string{"lefthook.yml": yml})
 		code, out := run(t, dir)
 		files := snapshot(t, dir)
-		if code != 0 || files["lefthook.yml"] != yml || files[".githooks/pre-push"] != "" || !strings.Contains(out, "run: code-intel changed") {
+		if code != 0 || files["lefthook.yml"] != yml || files[".githooks/pre-push"] != "" || !strings.Contains(out, "run: affectest changed") {
 			t.Errorf("exit %d\n%s", code, out)
 		}
 	})
@@ -401,7 +401,7 @@ func TestHookWiring(t *testing.T) {
 		if code != 0 || files[".githooks/pre-push"] != "" || files["tools/hooks/pre-push"] != "" {
 			t.Fatalf("a hook was written: exit %d\n%s", code, out)
 		}
-		if !strings.Contains(out, "so no hook was written") || !strings.Contains(out, wiring.HookBegin) || !strings.Contains(out, "code-intel changed </dev/null || exit $?") {
+		if !strings.Contains(out, "so no hook was written") || !strings.Contains(out, wiring.HookBegin) || !strings.Contains(out, "affectest changed </dev/null || exit $?") {
 			t.Errorf("the block to add must be printed\n%s", out)
 		}
 	})
@@ -430,7 +430,7 @@ func TestDocsBlock(t *testing.T) {
 		!strings.HasSuffix(files["CLAUDE.md"], wiring.DocsEnd+"\n\nGuidance.\n\n## Build\n\ngo build\n") {
 		t.Fatalf("exit %d\n%s\n%s", code, out, files["CLAUDE.md"])
 	}
-	if !strings.Contains(files["CLAUDE.md"], "```sh\ncode-intel changed\n```") || !strings.Contains(files["CLAUDE.md"], "```sh\ncode-intel changed --print\n```") {
+	if !strings.Contains(files["CLAUDE.md"], "```sh\naffectest changed\n```") || !strings.Contains(files["CLAUDE.md"], "```sh\naffectest changed --print\n```") {
 		t.Errorf("the block must hold both literal commands:\n%s", files["CLAUDE.md"])
 	}
 	if !wiring.HasDocsBlock(files["AGENTS.md"]) || wiring.HasDocsBlock(files["README.md"]) {

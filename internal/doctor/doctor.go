@@ -1,4 +1,4 @@
-// Package doctor is `code-intel doctor`: is the profile valid, can every
+// Package doctor is `affectest doctor`: is the profile valid, can every
 // rule do its job here, and is the check wired in?
 package doctor
 
@@ -12,15 +12,15 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/jeremylongshore/code-intel/internal/gitx"
-	"github.com/jeremylongshore/code-intel/internal/profile"
-	"github.com/jeremylongshore/code-intel/internal/runner"
-	"github.com/jeremylongshore/code-intel/internal/selecting"
-	"github.com/jeremylongshore/code-intel/internal/wiring"
+	"github.com/jeremylongshore/affectest/internal/gitx"
+	"github.com/jeremylongshore/affectest/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/runner"
+	"github.com/jeremylongshore/affectest/internal/selecting"
+	"github.com/jeremylongshore/affectest/internal/wiring"
 )
 
 // Usage is printed by --help and after a bad argument.
-const Usage = `usage: code-intel doctor [--json]
+const Usage = `usage: affectest doctor [--json]
 
 Reports whether the profile is valid, whether each rule can work on this
 machine, and whether the pre-push hook and the documentation block are in
@@ -81,7 +81,7 @@ func Run(o Options) int {
 			fmt.Fprint(o.Stdout, Usage)
 			return 0
 		default:
-			fmt.Fprintf(o.Stderr, "code-intel doctor: unknown argument: %s\n%s", a, Usage)
+			fmt.Fprintf(o.Stderr, "affectest doctor: unknown argument: %s\n%s", a, Usage)
 			return 2
 		}
 	}
@@ -180,11 +180,11 @@ func examineRule(rule profile.Rule, root string, probe *runner.Runner, lookPath 
 }
 
 // hook looks for the check in the places a pre-push hook can live. A hook
-// file counts only when the current code-intel block is its first command;
+// file counts only when the current affectest block is its first command;
 // lefthook.yml, which init does not edit, counts when it mentions the check.
 func hook(root string, repo *gitx.Repo) (bool, string) {
 	// inspect returns found=false when the file is absent or has nothing to
-	// do with code-intel, so the search goes on to the next place.
+	// do with affectest, so the search goes on to the next place.
 	inspect := func(path, name string) (found, wired bool, detail string) {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -198,7 +198,7 @@ func hook(root string, repo *gitx.Repo) (bool, string) {
 		if !strings.Contains(content, wiring.HookBegin) && !strings.Contains(content, wiring.HookEnd) && !wiring.MentionsCheck(content) {
 			return false, false, ""
 		}
-		return true, false, name + ": " + why + "; run: code-intel init"
+		return true, false, name + ": " + why + "; run: affectest init"
 	}
 	if found, wired, detail := inspect(filepath.Join(root, ".husky", "pre-push"), ".husky/pre-push"); found {
 		return wired, detail
@@ -219,7 +219,7 @@ func hook(root string, repo *gitx.Repo) (bool, string) {
 	if _, wired, _ := inspect(filepath.Join(root, ".githooks", "pre-push"), ".githooks/pre-push"); wired {
 		return false, ".githooks/pre-push runs the check, but git reads hooks from " + display(root, hooks) + "; run: git config core.hooksPath .githooks"
 	}
-	return false, "no pre-push hook runs the check; run: code-intel init"
+	return false, "no pre-push hook runs the check; run: affectest init"
 }
 
 func display(root, path string) string {
@@ -244,11 +244,11 @@ func (r Report) print(w io.Writer) {
 		}
 		return "FAIL"
 	}
-	fmt.Fprintf(w, "code-intel %s (%s/%s)\n", r.Version, runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(w, "affectest %s (%s/%s)\n", r.Version, runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(w, "repository: %s\n", r.Root)
 	switch {
 	case !r.ProfileFound:
-		fmt.Fprintf(w, "%s profile: %s not found; run: code-intel init\n", mark(false), r.ProfilePath)
+		fmt.Fprintf(w, "%s profile: %s not found; run: affectest init\n", mark(false), r.ProfilePath)
 	case !r.ProfileValid:
 		fmt.Fprintf(w, "%s profile: %s has %d problem(s)\n", mark(false), r.ProfilePath, len(r.Problems))
 	default:
@@ -276,7 +276,7 @@ func (r Report) print(w io.Writer) {
 		if present, exists := r.DocsBlock[name]; exists {
 			detail := "has the Essential commands block"
 			if !present {
-				detail = "has no Essential commands block; run: code-intel init"
+				detail = "has no Essential commands block; run: affectest init"
 			}
 			fmt.Fprintf(w, "%s %s: %s\n", note(present), name, detail)
 		}

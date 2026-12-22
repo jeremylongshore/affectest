@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jeremylongshore/code-intel/internal/glob"
-	"github.com/jeremylongshore/code-intel/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/glob"
+	"github.com/jeremylongshore/affectest/internal/profile"
 )
 
 // Verdicts.

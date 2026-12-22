@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jeremylongshore/code-intel/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/profile"
 )
 
 // DefaultGoList is the selector the go-packages backend runs.

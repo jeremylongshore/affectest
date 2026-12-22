@@ -1,4 +1,4 @@
-// Package changed is the `code-intel changed` command: list the changed
+// Package changed is the `affectest changed` command: list the changed
 // files, select the tests, print the plan and (unless --print) run it.
 package changed
 
@@ -15,22 +15,22 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jeremylongshore/code-intel/internal/gitx"
-	"github.com/jeremylongshore/code-intel/internal/profile"
-	"github.com/jeremylongshore/code-intel/internal/runner"
-	"github.com/jeremylongshore/code-intel/internal/selecting"
+	"github.com/jeremylongshore/affectest/internal/gitx"
+	"github.com/jeremylongshore/affectest/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/runner"
+	"github.com/jeremylongshore/affectest/internal/selecting"
 )
 
 // Usage is printed by --help and after a bad argument.
-const Usage = `usage: code-intel changed [--print] [--base REF] [--profile FILE] [--files PATH...]
+const Usage = `usage: affectest changed [--print] [--base REF] [--profile FILE] [--files PATH...]
 
 Runs the tests the current change touches, and the full suite when unsure.
 
   --print         show the verdict, the reason and the commands; run nothing
   --base REF      measure changes from the merge base with REF
                   (default: the profile's "base", else origin/main;
-                  the CODE_INTEL_BASE environment variable overrides the profile)
-  --profile FILE  read this profile instead of .code-intel.json at the repository root
+                  the AFFECTEST_BASE environment variable overrides the profile)
+  --profile FILE  read this profile instead of .affectest.json at the repository root
   --files PATH... select for these paths instead of asking git;
                   takes every remaining argument and implies --print
 
@@ -110,7 +110,7 @@ func Run(o Options) int {
 		fmt.Fprintf(o.Stdout, "check-changed: %s\n", oneLine(fmt.Sprintf(format, a...)))
 	}
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(o.Stderr, "code-intel changed: %s\n", oneLine(fmt.Sprintf(format, a...)))
+		fmt.Fprintf(o.Stderr, "affectest changed: %s\n", oneLine(fmt.Sprintf(format, a...)))
 		return 2
 	}
 
@@ -140,13 +140,13 @@ func Run(o Options) int {
 	}
 	prof, profileBytes, problems, err := profile.Load(profilePath)
 	if errors.Is(err, os.ErrNotExist) {
-		return fail("no profile at %s; run `code-intel init` to write one", profilePath)
+		return fail("no profile at %s; run `affectest init` to write one", profilePath)
 	} else if err != nil {
 		return fail("cannot read the profile: %v", err)
 	}
 	if len(problems) > 0 {
 		for _, p := range problems {
-			fmt.Fprintf(o.Stderr, "code-intel changed: %s\n", oneLine(profilePath+": "+p.String()))
+			fmt.Fprintf(o.Stderr, "affectest changed: %s\n", oneLine(profilePath+": "+p.String()))
 		}
 		return fail("the profile is not valid; nothing was run")
 	}
@@ -155,7 +155,7 @@ func Run(o Options) int {
 	if prof.Base != "" {
 		baseRef = prof.Base
 	}
-	if v := lookupEnv(repo.Env(), "CODE_INTEL_BASE"); v != "" {
+	if v := lookupEnv(repo.Env(), "AFFECTEST_BASE"); v != "" {
 		baseRef = v
 	}
 	if args.base != "" {
@@ -242,10 +242,10 @@ func Run(o Options) int {
 	default:
 		commands, _ := json.Marshal(sel.Commands())
 		h := sha256.New()
-		fmt.Fprintf(h, "code-intel pass record 2\ntree %s\nbase %s\nversion %s\nverdict %s\ncommands %s\nprofile %d\n",
+		fmt.Fprintf(h, "affectest pass record 2\ntree %s\nbase %s\nversion %s\nverdict %s\ncommands %s\nprofile %d\n",
 			tree, mergeBase, o.Version, sel.Verdict, commands, len(profileBytes))
 		h.Write(profileBytes)
-		passFile = filepath.Join(repo.CommonDir, "code-intel", "passes", fmt.Sprintf("%x", h.Sum(nil)))
+		passFile = filepath.Join(repo.CommonDir, "affectest", "passes", fmt.Sprintf("%x", h.Sum(nil)))
 	}
 	if passFile != "" {
 		if when, err := os.ReadFile(passFile); err == nil {

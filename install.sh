@@ -1,24 +1,24 @@
 #!/bin/sh
-# Install a released code-intel binary.
+# Install a released affectest binary.
 #
 #   sh install.sh v0.1.0                 # a specific release
 #   sh install.sh                        # the latest stable release
 #
 # Downloads the archive for this machine and checksums.txt from the GitHub
 # release, refuses to install unless the archive's SHA-256 matches, and puts
-# the binary in $CODE_INTEL_INSTALL_DIR (default: $HOME/.local/bin).
+# the binary in $AFFECTEST_INSTALL_DIR (default: $HOME/.local/bin).
 # If cosign is installed, the signature over checksums.txt is verified too,
 # and a failed verification stops the install.
-# Set CODE_INTEL_RELEASE_BASE to fetch the same files from a mirror; the
+# Set AFFECTEST_RELEASE_BASE to fetch the same files from a mirror; the
 # checksum and signature checks still apply.
 set -eu
 
-repo="jeremylongshore/code-intel"
-dest="${CODE_INTEL_INSTALL_DIR:-$HOME/.local/bin}"
+repo="jeremylongshore/affectest"
+dest="${AFFECTEST_INSTALL_DIR:-$HOME/.local/bin}"
 tag="${1:-}"
 
-say() { printf 'code-intel install: %s\n' "$*"; }
-die() { printf 'code-intel install: %s\n' "$*" >&2; exit 1; }
+say() { printf 'affectest install: %s\n' "$*"; }
+die() { printf 'affectest install: %s\n' "$*" >&2; exit 1; }
 
 command -v curl >/dev/null 2>&1 || die "curl is required"
 command -v tar >/dev/null 2>&1 || die "tar is required"
@@ -48,9 +48,9 @@ case "$tag" in
 esac
 
 version="${tag#v}"
-archive="code-intel_${version}_${os}_${arch}.tar.gz"
-# CODE_INTEL_RELEASE_BASE points at a mirror of one release's files (also used by the tests).
-base="${CODE_INTEL_RELEASE_BASE:-https://github.com/$repo/releases/download/$tag}"
+archive="affectest_${version}_${os}_${arch}.tar.gz"
+# AFFECTEST_RELEASE_BASE points at a mirror of one release's files (also used by the tests).
+base="${AFFECTEST_RELEASE_BASE:-https://github.com/$repo/releases/download/$tag}"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT INT TERM
@@ -90,14 +90,14 @@ else
   say "cosign is not installed, so the signature was not checked (the checksum was)"
 fi
 
-tar -xzf "$work/$archive" -C "$work" code-intel || die "could not unpack $archive"
+tar -xzf "$work/$archive" -C "$work" affectest || die "could not unpack $archive"
 mkdir -p "$dest"
 # Write beside the destination, then rename: a failed copy never leaves a half-written binary.
-cp "$work/code-intel" "$dest/.code-intel.new"
-chmod 0755 "$dest/.code-intel.new"
-mv -f "$dest/.code-intel.new" "$dest/code-intel"
+cp "$work/affectest" "$dest/.affectest.new"
+chmod 0755 "$dest/.affectest.new"
+mv -f "$dest/.affectest.new" "$dest/affectest"
 
-say "installed $("$dest/code-intel" version) to $dest/code-intel"
+say "installed $("$dest/affectest" version) to $dest/affectest"
 case ":$PATH:" in
   *":$dest:"*) ;;
   *) say "note: $dest is not on your PATH" ;;

@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
-	"github.com/jeremylongshore/code-intel/internal/wiring"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/wiring"
 )
 
 func TestMain(m *testing.M) { testhelper.Main(m) }
@@ -37,7 +37,7 @@ func profileJSON(t *testing.T, requires []string) string {
 func healthy(t *testing.T) map[string]string {
 	t.Helper()
 	return map[string]string{
-		".code-intel.json":        profileJSON(t, testhelper.Cmd("exit", "0")),
+		".affectest.json":         profileJSON(t, testhelper.Cmd("exit", "0")),
 		"packages/a/package.json": `{"name":"a"}`,
 		".githooks/pre-push":      "#!/bin/sh\n\n" + wiring.HookBlock,
 		"CLAUDE.md":               wiring.UpsertDocs("# CLAUDE.md\n"),
@@ -79,7 +79,7 @@ func TestHealthy(t *testing.T) {
 	if !reflect.DeepEqual(r.DocsBlock, map[string]bool{"CLAUDE.md": true, "AGENTS.md": false}) {
 		t.Errorf("docs_block = %v", r.DocsBlock)
 	}
-	for _, want := range []string{"code-intel v-test", "is valid", `ok   rule "ws" (js-workspace)`, "go on PATH: /stub/go", "result: the profile is valid and every rule is usable"} {
+	for _, want := range []string{"affectest v-test", "is valid", `ok   rule "ws" (js-workspace)`, "go on PATH: /stub/go", "result: the profile is valid and every rule is usable"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output is missing %q\n%s", want, out)
 		}
@@ -96,13 +96,13 @@ func TestUnhealthy(t *testing.T) {
 	t.Run("no profile", func(t *testing.T) {
 		dir := testhelper.Repo(t, map[string]string{"go.mod": "module m\n"})
 		code, out, r := examine(t, dir, found)
-		if code != 1 || r.OK || r.ProfileFound || r.ProfileValid || len(r.Problems) != 1 || !strings.Contains(out, "not found; run: code-intel init") {
+		if code != 1 || r.OK || r.ProfileFound || r.ProfileValid || len(r.Problems) != 1 || !strings.Contains(out, "not found; run: affectest init") {
 			t.Errorf("exit %d\n%s", code, out)
 		}
 	})
 	t.Run("invalid profile lists every problem with its path", func(t *testing.T) {
 		files := healthy(t)
-		files[".code-intel.json"] = `{"version":2,"typo":1,"full":{"run":[["all"]]},"rules":[{"name":"x","match":["a/"],"backend":"nope","run":[["t"]]}]}`
+		files[".affectest.json"] = `{"version":2,"typo":1,"full":{"run":[["all"]]},"rules":[{"name":"x","match":["a/"],"backend":"nope","run":[["t"]]}]}`
 		code, out, r := examine(t, testhelper.Repo(t, files), found)
 		if code != 1 || r.OK || !r.ProfileFound || r.ProfileValid {
 			t.Fatalf("exit %d\n%s", code, out)
@@ -139,7 +139,7 @@ func TestUnhealthy(t *testing.T) {
 	})
 	t.Run("failing requires probe", func(t *testing.T) {
 		files := healthy(t)
-		files[".code-intel.json"] = profileJSON(t, testhelper.Cmd("exit", "1"))
+		files[".affectest.json"] = profileJSON(t, testhelper.Cmd("exit", "1"))
 		code, _, r := examine(t, testhelper.Repo(t, files), found)
 		if x := rule(r, "probed"); code != 1 || x.Usable || !rule(r, "go").Usable {
 			t.Errorf("exit %d, rule %+v", code, x)
@@ -147,7 +147,7 @@ func TestUnhealthy(t *testing.T) {
 	})
 	t.Run("missing requires executable", func(t *testing.T) {
 		files := healthy(t)
-		files[".code-intel.json"] = profileJSON(t, []string{"code-intel-no-such-command"})
+		files[".affectest.json"] = profileJSON(t, []string{"affectest-no-such-command"})
 		if code, _, r := examine(t, testhelper.Repo(t, files), found); code != 1 || rule(r, "probed").Usable {
 			t.Errorf("exit %d", code)
 		}
@@ -185,7 +185,7 @@ func TestWiringIsReportedButDoesNotFail(t *testing.T) {
 	t.Run("lefthook", func(t *testing.T) {
 		files := healthy(t)
 		delete(files, ".githooks/pre-push")
-		files["lefthook.yml"] = "pre-push:\n  commands:\n    code-intel:\n      run: code-intel changed\n"
+		files["lefthook.yml"] = "pre-push:\n  commands:\n    affectest:\n      run: affectest changed\n"
 		if _, _, r := examine(t, testhelper.Repo(t, files), found); !r.HookWired || !strings.Contains(r.HookDetail, "lefthook.yml") {
 			t.Errorf("hook %v %q", r.HookWired, r.HookDetail)
 		}
@@ -202,7 +202,7 @@ func TestWiringIsReportedButDoesNotFail(t *testing.T) {
 
 func TestJSONShape(t *testing.T) {
 	files := healthy(t)
-	files[".code-intel.json"] = profileJSON(t, testhelper.Cmd("exit", "1"))
+	files[".affectest.json"] = profileJSON(t, testhelper.Cmd("exit", "1"))
 	code, out, _ := examine(t, testhelper.Repo(t, files), found, "--json")
 	var got map[string]any
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
@@ -256,9 +256,9 @@ func TestHookMustRunTheBlockFirst(t *testing.T) {
 		{"block first", "#!/bin/sh\n# a comment\n" + wiring.HookBlock + "\nnpm run lint\n", true, "runs the check first"},
 		{"block after an exec line is dead code", "#!/bin/sh\nexec lefthook run pre-push\n\n" + wiring.HookBlock, false, "not the first command"},
 		{"block after other commands", "#!/bin/sh\nnpm run lint\n" + wiring.HookBlock, false, "not the first command"},
-		{"a mention is not the block", "#!/bin/sh\n# code-intel changed is run elsewhere\nnpm test\n", false, "no code-intel block"},
+		{"a mention is not the block", "#!/bin/sh\n# affectest changed is run elsewhere\nnpm test\n", false, "no affectest block"},
 		{"a non-shell hook cannot run the block", "#!/usr/bin/env python3\n" + wiring.HookBlock, false, "not a POSIX shell"},
-		{"an outdated block", "#!/bin/sh\n" + wiring.HookBegin + "\ncode-intel changed\n" + wiring.HookEnd + "\n", false, "not the current one"},
+		{"an outdated block", "#!/bin/sh\n" + wiring.HookBegin + "\naffectest changed\n" + wiring.HookEnd + "\n", false, "not the current one"},
 		{"unbalanced markers", "#!/bin/sh\n" + wiring.HookBegin + "\n", false, "markers"},
 	}
 	for _, c := range cases {

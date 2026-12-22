@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jeremylongshore/code-intel/internal/gitx"
+	"github.com/jeremylongshore/affectest/internal/gitx"
 )
 
-const envSwitch = "CODE_INTEL_TEST_HELPER"
+const envSwitch = "AFFECTEST_TEST_HELPER"
 
 // Main is called from TestMain. In a helper process it performs the scripted
 // operations and exits; otherwise it runs the tests.
