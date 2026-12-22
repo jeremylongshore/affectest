@@ -84,7 +84,11 @@ func (r *hookRepo) runWith(t *testing.T, shell, hook, stdin string, withStub boo
 	_ = os.Remove(rest)
 	cmd := exec.Command(shell, path, "origin", "https://example.invalid/repo.git")
 	cmd.Dir = r.dir
-	cmd.Env = append(testhelper.Env(t, extraEnv...), "PATH="+strings.Join(dirs, string(os.PathListSeparator)), "STUB_LOG="+r.log, "REST="+rest)
+	cmd.Env = append(testhelper.Env(t, extraEnv...), "PATH="+strings.Join(dirs, string(os.PathListSeparator)), "STUB_LOG="+r.log, "REST="+rest,
+		// Keep the developer's shell start-up files out: zsh reads $ZDOTDIR/.zshenv
+		// even when not interactive, and one that edits PATH can put a real
+		// affectest ahead of the stub. ENV and BASH_ENV do the same for sh and bash.
+		"ZDOTDIR="+t.TempDir(), "ENV=", "BASH_ENV=")
 	cmd.Stdin = strings.NewReader(stdin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

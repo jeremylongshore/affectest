@@ -37,7 +37,7 @@ affectest_stdin=$(cat)
 affectest_head=$(git rev-parse --verify --quiet HEAD) || affectest_head=
 affectest_check=0
 affectest_block=0
-while read -r affectest_local_ref affectest_local_sha affectest_remote_ref affectest_remote_sha; do
+while read -r affectest_local_ref affectest_local_sha affectest_remote_ref _; do
 	case "$affectest_local_sha" in
 	*[!0]*) ;;
 	*) continue ;;
