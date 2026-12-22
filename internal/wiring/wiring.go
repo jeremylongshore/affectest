@@ -10,10 +10,10 @@ import (
 
 // Markers make both blocks replaceable in place, so init can be run again.
 const (
-	HookBegin = "# >>> code-intel"
-	HookEnd   = "# <<< code-intel"
-	DocsBegin = "<!-- >>> code-intel -->"
-	DocsEnd   = "<!-- <<< code-intel -->"
+	HookBegin = "# >>> affectest"
+	HookEnd   = "# <<< affectest"
+	DocsBegin = "<!-- >>> affectest -->"
+	DocsEnd   = "<!-- <<< affectest -->"
 )
 
 // HookBlock is POSIX sh. git gives a pre-push hook one line per pushed ref on
@@ -30,46 +30,46 @@ const (
 // here-document) so whatever follows in the hook can read the same lines.
 const HookBlock = HookBegin + `
 # Runs the tests this push touches, and the full suite when unsure.
-# Written by "code-intel init". It tests the checked-out work tree, so a
+# Written by "affectest init". It tests the checked-out work tree, so a
 # pushed branch whose commit is not HEAD stops the push. Pushes to main or
 # master, tags and deletions are not checked.
-code_intel_stdin=$(cat)
-code_intel_head=$(git rev-parse --verify --quiet HEAD) || code_intel_head=
-code_intel_check=0
-code_intel_block=0
-while read -r code_intel_local_ref code_intel_local_sha code_intel_remote_ref code_intel_remote_sha; do
-	case "$code_intel_local_sha" in
+affectest_stdin=$(cat)
+affectest_head=$(git rev-parse --verify --quiet HEAD) || affectest_head=
+affectest_check=0
+affectest_block=0
+while read -r affectest_local_ref affectest_local_sha affectest_remote_ref affectest_remote_sha; do
+	case "$affectest_local_sha" in
 	*[!0]*) ;;
 	*) continue ;;
 	esac
-	case "$code_intel_remote_ref" in
+	case "$affectest_remote_ref" in
 	refs/heads/main | refs/heads/master) continue ;;
 	refs/heads/*) ;;
 	*) continue ;;
 	esac
-	if [ "$code_intel_local_sha" = "$code_intel_head" ]; then
-		code_intel_check=1
+	if [ "$affectest_local_sha" = "$affectest_head" ]; then
+		affectest_check=1
 	else
-		echo "pre-push: ${code_intel_local_ref#refs/heads/} is not the checked-out commit, and code-intel tests only the checked-out work tree. Check it out and push again." >&2
-		code_intel_block=1
+		echo "pre-push: ${affectest_local_ref#refs/heads/} is not the checked-out commit, and affectest tests only the checked-out work tree. Check it out and push again." >&2
+		affectest_block=1
 	fi
-done <<code_intel_eof
-$code_intel_stdin
-code_intel_eof
-if [ "$code_intel_block" = 1 ]; then
+done <<affectest_eof
+$affectest_stdin
+affectest_eof
+if [ "$affectest_block" = 1 ]; then
 	exit 1
 fi
-if [ "$code_intel_check" = 1 ]; then
-	if ! command -v code-intel >/dev/null 2>&1; then
-		echo "pre-push: code-intel is not installed, so the changed tests cannot run" >&2
+if [ "$affectest_check" = 1 ]; then
+	if ! command -v affectest >/dev/null 2>&1; then
+		echo "pre-push: affectest is not installed, so the changed tests cannot run" >&2
 		exit 1
 	fi
-	code-intel changed </dev/null || exit $?
+	affectest changed </dev/null || exit $?
 fi
-if [ -n "$code_intel_stdin" ]; then
-	exec <<code_intel_eof
-$code_intel_stdin
-code_intel_eof
+if [ -n "$affectest_stdin" ]; then
+	exec <<affectest_eof
+$affectest_stdin
+affectest_eof
 else
 	exec </dev/null
 fi
@@ -82,11 +82,11 @@ const DocsBlock = DocsBegin + `
 Before every push, run the tests this change touches. The full suite runs
 whenever the selection is unsure, and the reason is printed.
 
-` + "```sh\ncode-intel changed\n```" + `
+` + "```sh\naffectest changed\n```" + `
 
 To see what would run and why, without running anything:
 
-` + "```sh\ncode-intel changed --print\n```" + `
+` + "```sh\naffectest changed --print\n```" + `
 ` + DocsEnd + "\n"
 
 // Upsert puts block (which starts with begin and ends with end) into content:
@@ -194,7 +194,7 @@ func hookMarkers(lines []string) (begin, end int, err error) {
 	case begins == 1 && ends == 1 && begin < end:
 		return begin, end, nil
 	}
-	return -1, -1, fmt.Errorf("its code-intel markers do not pair up (%d %q line(s), %d %q line(s))", begins, HookBegin, ends, HookEnd)
+	return -1, -1, fmt.Errorf("its affectest markers do not pair up (%d %q line(s), %d %q line(s))", begins, HookBegin, ends, HookEnd)
 }
 
 // header is the number of leading lines that run nothing: the shebang,
@@ -261,11 +261,11 @@ func HookFirst(content string) (bool, string) {
 	case err != nil:
 		return false, err.Error()
 	case begin < 0:
-		return false, "it has no code-intel block"
+		return false, "it has no affectest block"
 	case header(lines) != begin:
-		return false, "the code-intel block is not the first command, so the lines before it can skip it"
+		return false, "the affectest block is not the first command, so the lines before it can skip it"
 	case strings.Join(lines[begin:end+1], "") != strings.TrimSuffix(HookBlock, "\n")+lineEnding(lines[end]):
-		return false, "the code-intel block is not the current one"
+		return false, "the affectest block is not the current one"
 	}
 	return true, "runs the check first"
 }
@@ -288,5 +288,5 @@ func HasDocsBlock(content string) bool {
 
 // MentionsCheck reports whether a hook or hook configuration runs the check.
 func MentionsCheck(content string) bool {
-	return strings.Contains(content, "code-intel") || strings.Contains(content, "check:changed")
+	return strings.Contains(content, "affectest") || strings.Contains(content, "check:changed")
 }

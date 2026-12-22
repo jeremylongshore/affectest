@@ -1,8 +1,8 @@
-# code-intel (working name)
+# affectest
 
 Runs the tests a change touches before you push, and every test when it cannot tell.
 
-`code-intel` is a small Go binary. It does not parse code and keeps no index. It reads a short
+`affectest` is a small Go binary. It does not parse code and keeps no index. It reads a short
 profile committed in your repository, works out which files changed, and hands the selection to the
 tools your stack already has: workspace manifests for JavaScript and TypeScript, `go list` for Go,
 `vitest related`, `jest --findRelatedTests`, `pytest-testmon`, or plain path rules.
@@ -25,10 +25,10 @@ fails, or a change to a lockfile, config or CI file means the full suite, with t
 
 No stable release exists yet. When one does, the install script downloads the archive for your
 machine, refuses to install unless its SHA-256 matches the release's `checksums.txt`, and puts the
-binary in `~/.local/bin` (or `$CODE_INTEL_INSTALL_DIR`):
+binary in `~/.local/bin` (or `$AFFECTEST_INSTALL_DIR`):
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/jeremylongshore/code-intel/main/install.sh
+curl -fsSLO https://raw.githubusercontent.com/jeremylongshore/affectest/main/install.sh
 sh install.sh            # the latest stable release
 sh install.sh v0.1.0     # a specific release, including a pre-release
 ```
@@ -46,7 +46,7 @@ script verifies it and stops on a failure. By hand:
 ```sh
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity https://github.com/jeremylongshore/code-intel/.github/workflows/release.yml@refs/tags/v0.1.0 \
+  --certificate-identity https://github.com/jeremylongshore/affectest/.github/workflows/release.yml@refs/tags/v0.1.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 sha256sum --check --ignore-missing checksums.txt
@@ -59,8 +59,8 @@ The signature shows which workflow run built the files. It does not show the cod
 With Go 1.26 or newer:
 
 ```sh
-git clone https://github.com/jeremylongshore/code-intel && cd code-intel
-go install ./cmd/code-intel        # puts code-intel in $(go env GOPATH)/bin
+git clone https://github.com/jeremylongshore/affectest && cd affectest
+go install ./cmd/affectest        # puts affectest in $(go env GOPATH)/bin
 ```
 
 The binary uses the Go standard library only and builds with `CGO_ENABLED=0`. It needs `git` on
@@ -71,7 +71,7 @@ The binary uses the Go standard library only and builds with `CGO_ENABLED=0`. It
 All four work from any directory inside the repository; paths are always relative to the
 repository root.
 
-### `code-intel changed [--print] [--base REF] [--profile FILE] [--files PATH...]`
+### `affectest changed [--print] [--base REF] [--profile FILE] [--files PATH...]`
 
 Selects and runs the tests for the current change.
 
@@ -88,7 +88,7 @@ Selects and runs the tests for the current change.
 3. The verdict is printed, then the commands run: builds first, then tests, stopping at the first
    failure and exiting with its exit code.
 
-The base is `--base`, else the `CODE_INTEL_BASE` environment variable, else the profile's `base`,
+The base is `--base`, else the `AFFECTEST_BASE` environment variable, else the profile's `base`,
 else `origin/main`. `--files` replaces the git listing with the given paths and implies `--print`.
 `--profile` reads another profile file. Relative `--files` and `--profile` arguments are relative to
 the repository root, like every other path, wherever you start the command.
@@ -121,7 +121,7 @@ Without `--print`:
   one state; an edit made while the tool is deciding is in neither.
 - If this exact working state already passed with the same decision, it says so and runs nothing.
   The record is keyed on that tree, the merge base, the verdict, the exact list of commands, the
-  profile's bytes and the tool's version. It is a file under `<git dir>/code-intel/passes/`. Files
+  profile's bytes and the tool's version. It is a file under `<git dir>/affectest/passes/`. Files
   that git ignores are not part of the key. A development build (version `dev`) never reads or
   writes a record, and a `note:` line says so. In a
   repository with submodules no record is read or written, and a `note:` line says so: a tree
@@ -138,9 +138,9 @@ for Ctrl-C); nothing further runs and no pass is recorded. A second signal kills
 no command running it removes the temporary index and exits at once. This is tested on Linux only;
 on Windows the signal cannot be passed on, but Ctrl-C reaches the command directly.
 
-### `code-intel init [--dry-run] [--force]`
+### `affectest init [--dry-run] [--force]`
 
-Looks at the repository root and writes a starter `.code-intel.json`, then wires the check in. It
+Looks at the repository root and writes a starter `.affectest.json`, then wires the check in. It
 prints every file it writes (`--dry-run` prints them and writes nothing), never commits, and never
 changes your git config.
 
@@ -157,7 +157,7 @@ is kept unless you pass `--force`.
 
 Wiring, each step skipped when it is already done:
 
-- `package.json` gains a `"check:changed": "code-intel changed"` script if it has none. The line is
+- `package.json` gains a `"check:changed": "affectest changed"` script if it has none. The line is
   inserted as text, so the rest of the file is untouched.
 - Pre-push hook: with `.husky/`, a marked block goes into `.husky/pre-push`. With `lefthook.yml`,
   the snippet to add is printed. Otherwise the block goes into `.githooks/pre-push` (created with
@@ -168,8 +168,8 @@ Wiring, each step skipped when it is already done:
   blank lines, so an `exec` or `exit` further down cannot skip it. A block from an earlier `init` is
   moved there and replaced. The hook is not edited, the block is printed for you to paste, and
   `init` exits `1` when the hook's shebang names something other than `sh`, `bash`, `dash`, `zsh` or
-  `ksh` (a hook without a shebang counts as sh), or when its `# >>> code-intel` and
-  `# <<< code-intel` lines do not pair up.
+  `ksh` (a hook without a shebang counts as sh), or when its `# >>> affectest` and
+  `# <<< affectest` lines do not pair up.
 - `CLAUDE.md` and `AGENTS.md`, if they exist, gain an "Essential commands" block after the first
   heading. A file whose block markers do not pair up is not edited; the block is printed and `init`
   exits `1`.
@@ -179,7 +179,7 @@ The hook block is POSIX sh. For each ref that git is about to push:
 - a deletion, a tag, or any ref outside `refs/heads/` is not checked;
 - a push to the remote's `main` or `master` is not checked (those two names are fixed; the remote's
   actual default branch is not looked up);
-- if the pushed commit is the checked-out commit (`HEAD`), `code-intel changed` runs, once for the
+- if the pushed commit is the checked-out commit (`HEAD`), `affectest changed` runs, once for the
   whole push;
 - any other pushed commit stops the push with a line telling you to check that branch out and push
   again. `git push origin feature` while `main` is checked out is stopped, not tested against
@@ -187,17 +187,17 @@ The hook block is POSIX sh. For each ref that git is about to push:
 
 What the check tests is your work tree, not the pushed commit: uncommitted and untracked changes
 take part in the test run even though they are not pushed, so a pass can depend on work you have
-not committed. If `code-intel` is not installed, the hook stops the push and says so. The block
+not committed. If `affectest` is not installed, the hook stops the push and says so. The block
 reads all the push lines and hands them back unchanged, so the rest of the hook can still read them.
 
 Read the starter profile before relying on it. It is a starting point.
 
-### `code-intel doctor [--json]`
+### `affectest doctor [--json]`
 
 Reports the tool version, whether the profile is found and valid (every schema problem with its
 JSON path), whether each rule can work on this machine (package roots hold packages, `go` is on
-`PATH`, `requires` probes pass), whether a pre-push hook runs the current code-intel block as its
-first command (a hook that only mentions `code-intel`, runs the block after other commands, holds an
+`PATH`, `requires` probes pass), whether a pre-push hook runs the current affectest block as its
+first command (a hook that only mentions `affectest`, runs the block after other commands, holds an
 older block or is not a shell script does not count; `lefthook.yml` counts when it mentions the
 check), and whether the documentation block is present. It exits `0` when the profile is valid and
 every rule is usable, else `1`; the hook and the documentation block are reported but do not change
@@ -205,14 +205,14 @@ the exit code.
 `--json` prints one object with `version`, `root`, `profile_path`, `profile_found`,
 `profile_valid`, `problems`, `rules`, `hook_wired`, `hook_detail`, `docs_block` and `ok`.
 
-### `code-intel version`
+### `affectest version`
 
 Prints the version. It is `dev` unless set at build time with
 `-ldflags "-X main.version=<version>"`.
 
 ## Profile
 
-`.code-intel.json` at the repository root, schema version 1:
+`.affectest.json` at the repository root, schema version 1:
 
 ```json
 {
@@ -257,7 +257,7 @@ repeated key or a misspelt placeholder is a validation error, not a warning, bec
 otherwise quietly loosen a rule. A placeholder is expanded only when it is a whole argument, so a
 `{word}` inside a longer argument (`--dir={dirs}`) is a validation error too: the command would
 receive the braces literally. Braces that are not a lower-case `{word}`, such as a Go template
-`{{.ImportPath}}`, are left alone. `code-intel doctor` lists every problem with its JSON path.
+`{{.ImportPath}}`, are left alone. `affectest doctor` lists every problem with its JSON path.
 
 When several rules select something, all builds run first (each once, in the order first seen),
 then each rule's `run` and `also` commands in rule order. A command that appears twice runs once.
@@ -387,7 +387,7 @@ In detail:
   without `--print`, `git add -A` into that copy stores objects for untracked files (and for
   modified tracked files) in the repository's object store, as `git add` would; `git gc` removes
   them once nothing refers to them. `--print` stores nothing.
-- It writes inside the git directory only: `check-changed.log` and `code-intel/passes/`. `init` is
+- It writes inside the git directory only: `check-changed.log` and `affectest/passes/`. `init` is
   the one command that writes into the work tree, and it prints each file.
 
 ## Limitations
@@ -403,7 +403,7 @@ it says so.
   version of Node, Go, Python or a test runner, or with one set of environment variables, is reused
   after any of those change, as long as the working state, merge base, profile, decision and tool
   version are the same.
-- **The pass directory is never pruned.** `<git dir>/code-intel/passes/` gains one small file per
+- **The pass directory is never pruned.** `<git dir>/affectest/passes/` gains one small file per
   passing working state and is never cleaned up by the tool. Deleting it is safe; the next run of
   each state then runs its tests again.
 - **Long `{files}` lists can exceed the operating system's command-line limit** (about 32,000

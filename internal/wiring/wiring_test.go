@@ -29,10 +29,10 @@ func TestUpsertIsIdempotent(t *testing.T) {
 
 func TestHookBlockShape(t *testing.T) {
 	for _, want := range []string{
-		"code_intel_stdin=$(cat)",
+		"affectest_stdin=$(cat)",
 		"refs/heads/main | refs/heads/master) continue ;;",
 		"*[!0]*) ;;",
-		"code-intel changed </dev/null || exit $?",
+		"affectest changed </dev/null || exit $?",
 	} {
 		if !strings.Contains(HookBlock, want) {
 			t.Errorf("hook block is missing %q", want)
@@ -66,11 +66,11 @@ func TestUpsertDocs(t *testing.T) {
 		if again := UpsertDocs(got); again != got {
 			t.Errorf("%s: a second insert changed the file", c.name)
 		}
-		if !HasDocsBlock(got) || strings.Count(got, "code-intel changed --print") != 1 {
+		if !HasDocsBlock(got) || strings.Count(got, "affectest changed --print") != 1 {
 			t.Errorf("%s: block missing or duplicated", c.name)
 		}
 	}
-	if !strings.Contains(DocsBlock, "## Essential commands") || !strings.Contains(DocsBlock, "```sh\ncode-intel changed\n```") {
+	if !strings.Contains(DocsBlock, "## Essential commands") || !strings.Contains(DocsBlock, "```sh\naffectest changed\n```") {
 		t.Error("the block must hold the literal command")
 	}
 }
@@ -127,7 +127,7 @@ func TestHookFirst(t *testing.T) {
 		"no trailing newline":    {"#!/bin/sh\n" + strings.TrimSuffix(HookBlock, "\n"), true},
 		"after a command":        {"#!/bin/sh\nnpm test\n" + HookBlock, false},
 		"after exec":             {"#!/bin/sh\nexec npm test\n" + HookBlock, false},
-		"a mention only":         {"#!/bin/sh\ncode-intel changed\n", false},
+		"a mention only":         {"#!/bin/sh\naffectest changed\n", false},
 		"an edited block":        {"#!/bin/sh\n" + strings.Replace(HookBlock, "exit 1", "exit 0", 1), false},
 		"in a non-shell hook":    {"#!/usr/bin/env python3\n" + HookBlock, false},
 		"no hook content at all": {"", false},

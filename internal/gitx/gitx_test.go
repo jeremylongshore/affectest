@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeremylongshore/code-intel/internal/gitx"
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/gitx"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
 )
 
 func TestScrubEnv(t *testing.T) {

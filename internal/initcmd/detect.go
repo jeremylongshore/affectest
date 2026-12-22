@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/jeremylongshore/code-intel/internal/glob"
-	"github.com/jeremylongshore/code-intel/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/glob"
+	"github.com/jeremylongshore/affectest/internal/profile"
 )
 
 // manifest is the part of package.json that detection reads.

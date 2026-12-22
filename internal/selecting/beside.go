@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jeremylongshore/code-intel/internal/profile"
+	"github.com/jeremylongshore/affectest/internal/profile"
 )
 
 // selectBeside: each changed file selects the tests its candidate templates

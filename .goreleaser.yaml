@@ -3,12 +3,12 @@
 # Run by .github/workflows/release.yml on a version tag. Local dry run:
 #   goreleaser release --snapshot --clean --skip=sign
 version: 2
-project_name: code-intel
+project_name: affectest
 
 builds:
-  - id: code-intel
-    main: ./cmd/code-intel
-    binary: code-intel
+  - id: affectest
+    main: ./cmd/affectest
+    binary: affectest
     env:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]

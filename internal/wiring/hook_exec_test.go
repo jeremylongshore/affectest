@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jeremylongshore/code-intel/internal/testhelper"
+	"github.com/jeremylongshore/affectest/internal/testhelper"
 )
 
 func TestMain(m *testing.M) { testhelper.Main(m) }
@@ -44,12 +44,12 @@ func newHookRepo(t *testing.T) *hookRepo {
 	testhelper.Git(t, r.dir, "commit", "-q", "-m", "feature")
 	r.feature = testhelper.Git(t, r.dir, "rev-parse", "HEAD")
 
-	// A stand-in code-intel that records its arguments and anything it
+	// A stand-in affectest that records its arguments and anything it
 	// reads on stdin, and exits with $STUB_EXIT.
 	r.stub = testhelper.TempDir(t)
 	r.log = filepath.Join(r.stub, "log")
 	script := "#!/bin/sh\necho \"args: $*\" >> \"$STUB_LOG\"\ncat >> \"$STUB_LOG\"\nexit \"${STUB_EXIT:-0}\"\n"
-	if err := os.WriteFile(filepath.Join(r.stub, "code-intel"), []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(r.stub, "affectest"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -57,7 +57,7 @@ func newHookRepo(t *testing.T) *hookRepo {
 
 // run executes hook (the whole file) as git would: sh, the remote name and
 // URL as arguments, one line per pushed ref on stdin. withStub puts the
-// stand-in code-intel on PATH; PATH otherwise holds only what the hook needs.
+// stand-in affectest on PATH; PATH otherwise holds only what the hook needs.
 func (r *hookRepo) run(t *testing.T, hook, stdin string, withStub bool, extraEnv ...string) (int, string, string) {
 	t.Helper()
 	return r.runWith(t, "sh", hook, stdin, withStub, extraEnv...)
@@ -150,7 +150,7 @@ func TestHookBlockExecutes(t *testing.T) {
 					t.Fatalf("check ran: %v, want %v (%q)", len(checks) > 0, c.checked, checks)
 				}
 				if c.checked && (len(checks) != 1 || checks[0] != "args: changed") {
-					t.Errorf("the check must run as `code-intel changed` with nothing on stdin, got %q", checks)
+					t.Errorf("the check must run as `affectest changed` with nothing on stdin, got %q", checks)
 				}
 				if code == 0 && rest != c.stdin {
 					t.Errorf("the rest of the hook must read the push lines unchanged:\ngot  %q\nwant %q", rest, c.stdin)
@@ -166,9 +166,9 @@ func TestHookBlockExecutes(t *testing.T) {
 			t.Errorf("exit %d, rest %q", code, rest)
 		}
 	})
-	t.Run("a missing code-intel stops the push", func(t *testing.T) {
+	t.Run("a missing affectest stops the push", func(t *testing.T) {
 		code, stderr, _ := r.run(t, hook, line("refs/heads/feature", r.feature, "refs/heads/feature", zero), false)
-		if code != 1 || !strings.Contains(stderr, "code-intel is not installed") {
+		if code != 1 || !strings.Contains(stderr, "affectest is not installed") {
 			t.Errorf("exit %d\n%s", code, stderr)
 		}
 	})

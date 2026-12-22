@@ -1,3 +1,3 @@
-module github.com/jeremylongshore/code-intel
+module github.com/jeremylongshore/affectest
 
 go 1.26

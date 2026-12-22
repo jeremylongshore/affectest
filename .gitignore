@@ -1,5 +1,5 @@
 /dist/
-/code-intel
-/code-intel.exe
+/affectest
+/affectest.exe
 *.test
 *.out

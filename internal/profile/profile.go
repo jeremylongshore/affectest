@@ -1,4 +1,4 @@
-// Package profile reads and validates .code-intel.json, the committed file
+// Package profile reads and validates .affectest.json, the committed file
 // that says which commands test which paths.
 package profile
 
@@ -13,12 +13,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/jeremylongshore/code-intel/internal/glob"
+	"github.com/jeremylongshore/affectest/internal/glob"
 )
 
 const (
 	// DefaultName is the profile's file name at the repository root.
-	DefaultName = ".code-intel.json"
+	DefaultName = ".affectest.json"
 	// DefaultBase is the ref changes are measured against when nothing else says.
 	DefaultBase = "origin/main"
 )
@@ -39,7 +39,7 @@ var Placeholders = map[string][]string{
 	GoPackages:  {"{packages}"},
 }
 
-// Profile is a validated .code-intel.json.
+// Profile is a validated .affectest.json.
 type Profile struct {
 	Version      int
 	Base         string
