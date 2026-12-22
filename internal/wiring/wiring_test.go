@@ -1,6 +1,9 @@
 package wiring
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -135,5 +138,22 @@ func TestHookFirst(t *testing.T) {
 		if ok, why := HookFirst(c.hook); ok != c.ok || why == "" {
 			t.Errorf("%s: HookFirst = %v (%s), want %v", name, ok, why, c.ok)
 		}
+	}
+}
+
+// Repositories that shellcheck their hooks must not get warnings from the
+// block init writes into them.
+func TestHookBlockPassesShellcheck(t *testing.T) {
+	sc, err := exec.LookPath("shellcheck")
+	if err != nil {
+		t.Skip("shellcheck is not installed")
+	}
+	path := filepath.Join(t.TempDir(), "pre-push")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+HookBlock), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(sc, "--shell=sh", "--severity=style", path).CombinedOutput()
+	if err != nil {
+		t.Fatalf("shellcheck reports problems in the hook block:\n%s", out)
 	}
 }
