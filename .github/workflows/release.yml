@@ -33,3 +33,8 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Build the tag that triggered this run. Without it goreleaser picks
+          # one of the tags on the commit, so a stable tag placed on an
+          # already-released candidate (v0.1.0 on v0.1.0-rc.3) rebuilt the
+          # candidate and failed uploading over its assets.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
